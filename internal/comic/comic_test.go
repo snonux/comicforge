@@ -11,7 +11,7 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/snonux/comicforge/internal/ffmpegutil"
+	"git.buetow.org/comicforge/internal/ffmpegutil"
 )
 
 func stubArtistSeams(a *Artist) {

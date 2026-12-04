@@ -7,7 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/snonux/comicforge/internal/ffmpegutil"
+	"git.buetow.org/comicforge/internal/ffmpegutil"
 )
 
 // AudioMixer performs ffmpeg-backed narration post-processing.

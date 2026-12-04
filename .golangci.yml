@@ -84,4 +84,4 @@ formatters:
   settings:
     goimports:
       local-prefixes:
-        - codeberg.org/snonux/comicforge
+        - git.buetow.org/comicforge

@@ -10,7 +10,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/snonux/comicforge/internal/vocab"
+	"git.buetow.org/comicforge/internal/vocab"
 )
 
 const (

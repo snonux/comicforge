@@ -10,7 +10,7 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/snonux/comicforge/internal/provider"
+	"git.buetow.org/comicforge/internal/provider"
 )
 
 // ArtistConfig configures comic page generation.

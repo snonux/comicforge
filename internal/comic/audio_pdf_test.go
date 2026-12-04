@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/snonux/comicforge/internal/ffmpegutil"
+	"git.buetow.org/comicforge/internal/ffmpegutil"
 )
 
 func TestImageMagickPDFAssemblerMissingConvert(t *testing.T) {

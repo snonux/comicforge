@@ -9,7 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/snonux/comicforge/internal/vocab"
+	"git.buetow.org/comicforge/internal/vocab"
 )
 
 const comicIdentityFile = ".comicforge-identity"

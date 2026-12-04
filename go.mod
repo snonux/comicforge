@@ -1,4 +1,4 @@
-module github.com/snonux/comicforge
+module git.buetow.org/comicforge
 
 go 1.26.0
 

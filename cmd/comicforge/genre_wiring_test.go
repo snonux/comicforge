@@ -9,9 +9,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/snonux/comicforge/internal/comic"
-	"github.com/snonux/comicforge/internal/config"
-	"github.com/snonux/comicforge/internal/provider"
+	"git.buetow.org/comicforge/internal/comic"
+	"git.buetow.org/comicforge/internal/config"
+	"git.buetow.org/comicforge/internal/provider"
 )
 
 type genrePromptCapture struct {

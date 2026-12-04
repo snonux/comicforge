@@ -7,7 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/snonux/comicforge/internal/provider"
+	"git.buetow.org/comicforge/internal/provider"
 )
 
 // NarratorConfig configures narration generation.

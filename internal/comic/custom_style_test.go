@@ -6,7 +6,7 @@ import (
 	"testing"
 	"text/template"
 
-	"github.com/snonux/comicforge/prompts"
+	"git.buetow.org/comicforge/prompts"
 	"gopkg.in/yaml.v3"
 )
 

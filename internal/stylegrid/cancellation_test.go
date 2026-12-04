@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/snonux/comicforge/internal/provider"
+	"git.buetow.org/comicforge/internal/provider"
 )
 
 type tileImageProvider struct {

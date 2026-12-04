@@ -5,7 +5,7 @@ import (
 	"io"
 	"strings"
 
-	"github.com/snonux/comicforge/internal/provider"
+	"git.buetow.org/comicforge/internal/provider"
 )
 
 const (

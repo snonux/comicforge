@@ -8,8 +8,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/snonux/comicforge/internal/provider"
-	"github.com/snonux/comicforge/internal/vocab"
+	"git.buetow.org/comicforge/internal/provider"
+	"git.buetow.org/comicforge/internal/vocab"
 )
 
 // RunnerConfig holds orchestration settings for the comic pipeline.

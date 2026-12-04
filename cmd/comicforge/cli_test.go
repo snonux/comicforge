@@ -13,10 +13,10 @@ import (
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
 
-	version "github.com/snonux/comicforge/internal"
-	"github.com/snonux/comicforge/internal/comic"
-	"github.com/snonux/comicforge/internal/config"
-	"github.com/snonux/comicforge/internal/provider"
+	version "git.buetow.org/comicforge/internal"
+	"git.buetow.org/comicforge/internal/comic"
+	"git.buetow.org/comicforge/internal/config"
+	"git.buetow.org/comicforge/internal/provider"
 )
 
 func TestRootCommandAppliesConfigAndFlagOverrides(t *testing.T) {

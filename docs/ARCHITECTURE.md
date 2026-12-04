@@ -513,7 +513,7 @@ comics/
 | Asset I/O | Injectable `AssetStore` (`FSAssetStore` default) |
 | Lint | golangci-lint (`.golangci.yml`, `mage lint`) |
 | Testing | Go standard testing + race detector (`mage test`) |
-| Module Path | `github.com/snonux/comicforge` |
+| Module Path | `git.buetow.org/comicforge` |
 
 ---
 

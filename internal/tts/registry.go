@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"reflect"
 
-	"github.com/snonux/comicforge/internal/provider"
+	"git.buetow.org/comicforge/internal/provider"
 )
 
 // Config exposes the configured TTS provider settings.

@@ -15,7 +15,7 @@ import (
 
 	"google.golang.org/genai"
 
-	"github.com/snonux/comicforge/internal/ffmpegutil"
+	"git.buetow.org/comicforge/internal/ffmpegutil"
 )
 
 // TestMain also lets the test executable act as a controlled ffmpeg process.

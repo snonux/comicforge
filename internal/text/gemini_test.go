@@ -9,7 +9,7 @@ import (
 	"github.com/sony/gobreaker"
 	"google.golang.org/genai"
 
-	"github.com/snonux/comicforge/internal/apicircuit"
+	"git.buetow.org/comicforge/internal/apicircuit"
 )
 
 func TestGenerateTextSuccess(t *testing.T) {

@@ -14,9 +14,9 @@ import (
 
 	"github.com/spf13/viper"
 
-	"github.com/snonux/comicforge/internal/comic"
-	"github.com/snonux/comicforge/internal/provider"
-	"github.com/snonux/comicforge/prompts"
+	"git.buetow.org/comicforge/internal/comic"
+	"git.buetow.org/comicforge/internal/provider"
+	"git.buetow.org/comicforge/prompts"
 )
 
 const (

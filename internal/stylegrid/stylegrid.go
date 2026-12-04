@@ -10,9 +10,9 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/snonux/comicforge/internal/config"
-	"github.com/snonux/comicforge/internal/image"
-	"github.com/snonux/comicforge/internal/provider"
+	"git.buetow.org/comicforge/internal/config"
+	"git.buetow.org/comicforge/internal/image"
+	"git.buetow.org/comicforge/internal/provider"
 )
 
 // DefaultScene is the shared composition so style differences stay comparable.

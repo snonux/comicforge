@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/snonux/comicforge/internal/config"
+	"git.buetow.org/comicforge/internal/config"
 )
 
 func TestBuildJobsDefaultConfig(t *testing.T) {

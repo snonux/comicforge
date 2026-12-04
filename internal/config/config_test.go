@@ -8,8 +8,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/snonux/comicforge/internal/comic"
-	"github.com/snonux/comicforge/internal/provider"
+	"git.buetow.org/comicforge/internal/comic"
+	"git.buetow.org/comicforge/internal/provider"
 )
 
 func TestLoadReturnsDefaultsWhenConfigMissing(t *testing.T) {

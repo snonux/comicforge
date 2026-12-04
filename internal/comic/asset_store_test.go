@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/snonux/comicforge/internal/vocab"
+	"git.buetow.org/comicforge/internal/vocab"
 )
 
 func TestFSAssetStorePrepareOutputDirs(t *testing.T) {

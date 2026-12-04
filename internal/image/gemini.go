@@ -11,7 +11,7 @@ import (
 
 	"google.golang.org/genai"
 
-	"github.com/snonux/comicforge/internal/httpctx"
+	"git.buetow.org/comicforge/internal/httpctx"
 )
 
 const (

@@ -9,13 +9,13 @@ import (
 
 	"github.com/spf13/cobra"
 
-	version "github.com/snonux/comicforge/internal"
-	"github.com/snonux/comicforge/internal/comic"
-	"github.com/snonux/comicforge/internal/config"
-	"github.com/snonux/comicforge/internal/image"
-	"github.com/snonux/comicforge/internal/provider"
-	textprovider "github.com/snonux/comicforge/internal/text"
-	"github.com/snonux/comicforge/internal/tts"
+	version "git.buetow.org/comicforge/internal"
+	"git.buetow.org/comicforge/internal/comic"
+	"git.buetow.org/comicforge/internal/config"
+	"git.buetow.org/comicforge/internal/image"
+	"git.buetow.org/comicforge/internal/provider"
+	textprovider "git.buetow.org/comicforge/internal/text"
+	"git.buetow.org/comicforge/internal/tts"
 )
 
 type commandDeps struct {

@@ -2,7 +2,7 @@
 
 ## Repository Notes
 
-- Go module: `github.com/snonux/comicforge`
+- Go module: `git.buetow.org/comicforge`
 - Binary entrypoint: `cmd/comicforge/main.go`
 - Build, test, install, and clean tasks live in `Magefile.go`
 - Version is defined in `internal/version.go`

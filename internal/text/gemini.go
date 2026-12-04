@@ -7,9 +7,9 @@ import (
 
 	"google.golang.org/genai"
 
-	"github.com/snonux/comicforge/internal/apicircuit"
-	"github.com/snonux/comicforge/internal/httpctx"
-	"github.com/snonux/comicforge/internal/provider"
+	"git.buetow.org/comicforge/internal/apicircuit"
+	"git.buetow.org/comicforge/internal/httpctx"
+	"git.buetow.org/comicforge/internal/provider"
 )
 
 const (

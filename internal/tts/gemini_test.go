@@ -12,9 +12,9 @@ import (
 	"github.com/sony/gobreaker"
 	"google.golang.org/genai"
 
-	"github.com/snonux/comicforge/internal/apicircuit"
-	"github.com/snonux/comicforge/internal/ffmpegutil"
-	"github.com/snonux/comicforge/internal/httpctx"
+	"git.buetow.org/comicforge/internal/apicircuit"
+	"git.buetow.org/comicforge/internal/ffmpegutil"
+	"git.buetow.org/comicforge/internal/httpctx"
 )
 
 func TestNewGeminiProviderNilConfig(t *testing.T) {

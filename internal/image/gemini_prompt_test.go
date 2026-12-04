@@ -16,7 +16,7 @@ import (
 
 	"google.golang.org/genai"
 
-	"github.com/snonux/comicforge/prompts"
+	"git.buetow.org/comicforge/prompts"
 )
 
 type promptTestTransport func(*http.Request) (*http.Response, error)

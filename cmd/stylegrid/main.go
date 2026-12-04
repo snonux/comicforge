@@ -8,7 +8,7 @@ import (
 	"os"
 	"time"
 
-	"github.com/snonux/comicforge/internal/stylegrid"
+	"git.buetow.org/comicforge/internal/stylegrid"
 )
 
 func main() {

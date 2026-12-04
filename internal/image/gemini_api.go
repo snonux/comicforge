@@ -7,7 +7,7 @@ import (
 
 	"google.golang.org/genai"
 
-	"github.com/snonux/comicforge/internal/apicircuit"
+	"git.buetow.org/comicforge/internal/apicircuit"
 )
 
 func (c *GeminiProvider) generateTextImpl(ctx context.Context, model, systemPrompt, userPrompt string, temperature float32, maxOutputTokens int32) (string, error) {
