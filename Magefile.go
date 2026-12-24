@@ -51,7 +51,8 @@ func Install() error {
 	return sh.RunV("cp", "-v", binaryName, filepath.Join(binDir, binaryName))
 }
 
-// Clean removes build outputs from the repository root.
+// Clean removes the built binary. It leaves generated comics and style grids alone,
+// because making them again costs API calls.
 func Clean() error {
 	return sh.RunV("rm", "-f", binaryName)
 }

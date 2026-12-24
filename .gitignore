@@ -1,5 +1,12 @@
 /comicforge
 comics/
+# Written into the root by the documented commands; config.yaml may hold API keys.
+/config.yaml
+/words.txt
+/out/
+/stylegrid.png
+/models.png
+/models-images/
 *.pdf
 *.mp3
 .idea/
