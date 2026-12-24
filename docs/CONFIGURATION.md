@@ -128,12 +128,12 @@ To see how models draw the same scene, use the [model comparison](STYLEGRID.md#c
 
 ## Style selection
 
-When neither `--ultra-realistic` nor `--no-ultra-realistic` is set:
+When none of `--style`, `--ultra-realistic` and `--no-ultra-realistic` is set:
 
 1. With probability `story.realistic_weight`, ComicForge picks the **realistic** (photorealistic) style family.
 2. Otherwise it picks uniformly among the **non-realistic** configured families (comic, cartoon, manga, …).
 3. Within the chosen family, it picks one style line at random (with a mild comic-family bias when that family is selected).
 
-`--ultra-realistic` forces the realistic family; `--no-ultra-realistic` forces classic comic. `--style` overrides the concrete style line for story and prompt mode.
+`--ultra-realistic` forces the realistic family; `--no-ultra-realistic` forces classic comic. `--style` replaces the concrete style line for story and prompt mode and turns off the random photorealistic draw; add `--ultra-realistic` to combine the two.
 
 See [Page shape and PDF export](PDF.md) for aspect-ratio precedence and PDF settings, and [Usage](USAGE.md#vocabulary-and-language) for vocabulary and story-language alignment.

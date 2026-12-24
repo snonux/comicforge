@@ -42,7 +42,7 @@ COMICFORGE_LANGUAGE_STORY_LANGUAGE=English COMICFORGE_LANGUAGE_SCRIPT=Latin \
 - `--narrator-voice` picks the Gemini narration voice
 - `--text-provider`, `--image-provider`, `--tts-provider` override provider names; `--image-provider` accepts `gemini` or `openrouter`, and switching it drops a configured `models.image` unless `--image-model` is given
 - `--text-model`, `--image-model`, `--image-text-model`, `--tts-model` override model IDs
-- `--ultra-realistic` and `--no-ultra-realistic` force photorealistic or classic comic rendering; without either flag ComicForge uses `story.realistic_weight` (see [Style selection](CONFIGURATION.md#style-selection))
+- `--ultra-realistic` and `--no-ultra-realistic` force photorealistic or classic comic rendering; without either flag, and without `--style`, ComicForge uses `story.realistic_weight` (see [Style selection](CONFIGURATION.md#style-selection))
 - `--version` prints the application version
 
 ## Output and reruns

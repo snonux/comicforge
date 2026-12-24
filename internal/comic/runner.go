@@ -76,11 +76,6 @@ func NewRunner(cfg *RunnerConfig) *Runner {
 		r.assetStore = cfg.AssetStore
 	}
 
-	styleMode := strings.TrimSpace(cfg.StyleMode)
-	if styleMode == "" {
-		styleMode = pickStyleMode(cfg.UltraRealistic, cfg.Styles, cfg.RealisticWeight)
-	}
-
 	r.generator = NewGenerator(&GeneratorConfig{
 		TextProvider:  cfg.TextProvider,
 		Prompts:       cfg.Prompts,
@@ -91,9 +86,22 @@ func NewRunner(cfg *RunnerConfig) *Runner {
 		StoryPages:    cfg.StoryPages,
 		PanelsPerPage: cfg.PanelsPerPage,
 	})
-	r.artist = NewArtist(cfg.artistConfig(styleMode))
+	r.artist = NewArtist(cfg.artistConfig(cfg.resolveStyleMode()))
 	r.narrator = NewNarrator(cfg.narratorConfig())
 	return r
+}
+
+// resolveStyleMode returns the style family. An explicit style is never combined with a
+// random family: photorealistic instructions would contradict, and override, a style
+// such as watercolor. Only the ultra-realistic flag can ask for that combination.
+func (cfg *RunnerConfig) resolveStyleMode() string {
+	if mode := strings.TrimSpace(cfg.StyleMode); mode != "" {
+		return mode
+	}
+	if cfg.UltraRealistic == nil && strings.TrimSpace(cfg.Style) != "" {
+		return styleModeComic
+	}
+	return pickStyleMode(cfg.UltraRealistic, cfg.Styles, cfg.RealisticWeight)
 }
 
 func (cfg *RunnerConfig) artistConfig(styleMode string) *ArtistConfig {
@@ -188,6 +196,10 @@ func (r *Runner) Resume(ctx context.Context) error {
 	if err := restored.claim(dir, slug, bundle.Result, bundle.Entries); err != nil {
 		return err
 	}
+	// The PDF directory may be gone, for example when only the assets were copied.
+	if _, err := r.assetStore.PrepareOutputDirs(dir, slug); err != nil {
+		return err
+	}
 	fmt.Printf("Resuming %q (slug: %s)\n", bundle.Result.Title, slug)
 	return restored.produce(ctx, dir, slug, bundle.Result, bundle.Entries)
 }
@@ -215,6 +227,7 @@ func (r *Runner) claim(dir, slug string, result GenerateResult, entries []vocab.
 func (r *Runner) produce(ctx context.Context, dir, slug string, result GenerateResult, entries []vocab.WordEntry) error {
 	assetsDir := comicAssetsDir(dir, slug)
 	r.artist.outputDir = assetsDir
+	r.artist.title = result.Title
 	if err := r.persistTextArtifacts(result.StoryText, entries, slug, assetsDir); err != nil {
 		return err
 	}

@@ -55,6 +55,10 @@ func TestResumeFinishesInterruptedComicWithoutNewStory(t *testing.T) {
 		t.Fatalf("Run() error = %v, want the provider failure", err)
 	}
 
+	if err = os.RemoveAll(comicsPDFDir(root)); err != nil { // resuming must recreate it
+		t.Fatal(err)
+	}
+
 	// The second run uses other defaults and a text model that would write another
 	// story. Neither may matter.
 	second := &flakyImageProvider{okCalls: 100}
@@ -205,5 +209,41 @@ func TestNarrationRemovesOutdatedNote(t *testing.T) {
 	}
 	if _, err := os.Stat(ttsPlaceholderPath("chosen", dir)); !os.IsNotExist(err) {
 		t.Fatalf("the note must be gone after a successful narration, stat error = %v", err)
+	}
+}
+
+func TestExplicitStyleIsNotMadePhotorealisticAtRandom(t *testing.T) {
+	t.Parallel()
+
+	yes := true
+	for _, tt := range []struct {
+		name string
+		cfg  RunnerConfig
+		want string
+	}{
+		{"style alone", RunnerConfig{Style: "watercolor", RealisticWeight: 1}, styleModeComic},
+		{"style with ultra flag", RunnerConfig{Style: "watercolor", UltraRealistic: &yes}, styleModeRealistic},
+		{"no style", RunnerConfig{RealisticWeight: 1}, styleModeRealistic},
+		{"restored mode", RunnerConfig{Style: "photo", StyleMode: styleModeRealistic}, styleModeRealistic},
+	} {
+		if got := tt.cfg.resolveStyleMode(); got != tt.want {
+			t.Errorf("%s: mode = %q, want %q", tt.name, got, tt.want)
+		}
+	}
+}
+
+func TestCoverUsesStoryTitle(t *testing.T) {
+	r := resumeRunner(t.TempDir(), fakeTextProvider{text: "описание"}, &flakyImageProvider{okCalls: 100}, nil)
+	result := GenerateResult{StoryText: "история", Bible: "библия", Title: "Пазителите на фара"}
+	root := t.TempDir()
+	if _, err := r.assetStore.PrepareOutputDirs(root, "chosen"); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.produce(context.Background(), root, "chosen", result, nil); err != nil {
+		t.Fatal(err)
+	}
+	cover := r.artist.pageJobs("история", "", "", "", "chosen", nil, nil)[0]
+	if cover.data["Title"] != result.Title || !strings.HasPrefix(cover.lettering, result.Title) {
+		t.Fatalf("cover data = %v, lettering = %q; want the story title in both", cover.data, cover.lettering)
 	}
 }

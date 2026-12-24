@@ -8,7 +8,7 @@ Full front cover {{if .RenderingRequirement}}photographic scene{{else}}illustrat
 {{.Bible}}
 
 {{end}}MAIN TITLE — the most important visual element on the cover:
-  • Invent a dramatic, story-specific comic title that fits the characters and theme of the story excerpt below. The title must be huge, dominant, and placed at the very top of the cover.
+  • {{if .Title}}The title is exactly "{{.Title}}". Spell it letter by letter and do not add, drop, or replace any word.{{else}}Invent a dramatic, story-specific comic title that fits the characters and theme of the story excerpt below.{{end}} The title must be huge, dominant, and placed at the very top of the cover.
   • Directly below the main title, add a smaller subtitle banner: "{{.Subtitle}}" in a contrasting colour.
   • Add a small circular or star-shaped badge in the upper-left corner related to the story theme.
 Composition rules:

@@ -187,6 +187,7 @@ func renderLongImagePrompt(t *testing.T, name string) string {
 		"Bible": bible, "StoryText": story, "Prompt": story,
 		"RenderingRequirement":    read("rendering_requirement.md"),
 		"RenderingRequirementEnd": read("rendering_requirement_end.md"),
+		"Title":                   "Пазителите на фара",
 		"Subtitle":                "Приключение", "Words": "книга, гора", "PageNum": 1, "TotalPages": 3,
 		"PanelLayout": "Мира казва: „Намерих книгата!“", "PanelsPerPage": 4, "RequiredDialoguePanels": 3,
 		"GalleryNum": 1, "TotalGalleryPages": 2, "Pose": "Мира тича през гората.",

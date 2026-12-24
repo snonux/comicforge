@@ -331,6 +331,7 @@ func TestEmbeddedPromptTemplatesRender(t *testing.T) {
 		"Prompt":                  "a robot reading a newspaper",
 		"Words":                   "- ябълка\n- книга\n",
 		"Bible":                   "Мира: млада жена, кафява коса, сини очи, червено палто.\n",
+		"Title":                   "Пазителите на фара",
 		"Subtitle":                "КомиксФордж Приключения",
 		"StoryText":               "A short story teaser.",
 		"RenderingRequirement":    "ULTRA-REALISTIC RENDERING",

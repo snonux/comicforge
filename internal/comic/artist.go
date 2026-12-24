@@ -51,6 +51,7 @@ type Artist struct {
 	outputDir        string
 	style            string
 	styleMode        string
+	title            string // story title for the cover; empty lets the image model invent one
 	styles           map[string][]string
 	theme            string
 	aspectRatio      string
@@ -223,7 +224,7 @@ func (a *Artist) pageJobs(storyText, style, bible, blurb, titleSlug string, entr
 		template:  coverPromptTemplate,
 		label:     "cover page",
 		data:      a.coverPromptData(storyText, style, bible),
-		lettering: localizedBrandName(a.language, a.script) + "\n" + storyText,
+		lettering: strings.TrimSpace(a.title + "\n" + localizedBrandName(a.language, a.script) + "\n" + storyText),
 	}}
 	for i, section := range splitIntoSections(storyText, a.storyPages) {
 		script := strings.Join(pageScriptForPage(panelScript, i), "\n")
@@ -324,6 +325,7 @@ func (a *Artist) coverPromptData(storyText, style, bible string) map[string]any 
 		"DINA4PDF":                a.dina4PDF,
 		"Style":                   localizedStylePrompt(style, a.language, a.script),
 		"Bible":                   bible,
+		"Title":                   strings.TrimSpace(a.title),
 		"Subtitle":                localizedBrandName(a.language, a.script),
 		"StoryText":               storyText,
 		"RenderingRequirement":    a.renderingRequirement(),
