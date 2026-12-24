@@ -2,8 +2,9 @@ package comic
 
 import (
 	"fmt"
-	"strconv"
 	"strings"
+
+	"git.buetow.org/comicforge/internal/provider"
 )
 
 // DescribePageFrame returns human-readable page shape text for image prompts,
@@ -13,13 +14,8 @@ func DescribePageFrame(aspectRatio string) string {
 	if aspectRatio == "" {
 		aspectRatio = comicPageAspectRatio
 	}
-	parts := strings.Split(aspectRatio, ":")
-	if len(parts) != 2 {
-		return fmt.Sprintf("%s format", aspectRatio)
-	}
-	w, errW := strconv.Atoi(strings.TrimSpace(parts[0]))
-	h, errH := strconv.Atoi(strings.TrimSpace(parts[1]))
-	if errW != nil || errH != nil || w <= 0 || h <= 0 {
+	w, h, err := provider.ParseAspectRatio(aspectRatio)
+	if err != nil {
 		return fmt.Sprintf("%s format", aspectRatio)
 	}
 	switch {

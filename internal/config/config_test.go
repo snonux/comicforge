@@ -521,3 +521,22 @@ func TestHomeDirReturnsFallbackWhenResolutionFails(t *testing.T) {
 		t.Fatalf("resolveHomeDir() homeDir = %q, want %q", homeDir, ".")
 	}
 }
+
+func TestLoadChecksAspectRatio(t *testing.T) {
+	for ratio, valid := range map[string]bool{
+		"2:3": true, " 16:9 ": true, "": true,
+		"banana": false, "16x9": false, "0:3": false, "-2:3": false, "2:3:4": false, "2 : 3": false,
+	} {
+		path := filepath.Join(t.TempDir(), "config.yaml")
+		if err := os.WriteFile(path, []byte("comic:\n  aspect_ratio: \""+ratio+"\"\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		cfg, err := Load(path)
+		if (err == nil) != valid {
+			t.Errorf("Load() with ratio %q error = %v, want valid = %t", ratio, err, valid)
+		}
+		if err == nil && cfg.Comic.AspectRatio != strings.TrimSpace(ratio) {
+			t.Errorf("ratio = %q, want %q trimmed", cfg.Comic.AspectRatio, ratio)
+		}
+	}
+}

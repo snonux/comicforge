@@ -50,3 +50,12 @@ func TestBuildJobsIncludesCustomCategory(t *testing.T) {
 		t.Fatal("BuildJobs missing custom neon_noir category")
 	}
 }
+
+// The ratio goes to the image API, so the prompt must not name another one.
+func TestBuildJobsLeavesTheRatioToTheRequest(t *testing.T) {
+	for _, job := range BuildJobs(config.DefaultConfig(), "x") {
+		if strings.Contains(job.Prompt, "16:9") {
+			t.Fatalf("prompt fixes a ratio whatever --aspect-ratio says: %q", job.Prompt)
+		}
+	}
+}

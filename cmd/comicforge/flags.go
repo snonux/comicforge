@@ -11,6 +11,10 @@ import (
 	"git.buetow.org/comicforge/internal/provider"
 )
 
+// maxSlugLength leaves room for suffixes such as "_comic_vocabulary.txt" within the
+// usual file name limit of 255 bytes.
+const maxSlugLength = 200
+
 type cliFlags struct {
 	vocab            string
 	prompt           string
@@ -96,6 +100,13 @@ func validateFlags(cmd *cobra.Command, flags cliFlags) error {
 		func() error { return validatePDFCLIOnlyFlags(cmd, flags) },
 		func() error { return config.ValidateImageSize(normalizeImageSize(flags.imageSize)) },
 		func() error { return validateModeFlags(cmd, flags) },
+		func() error { return validateSlugFlag(flags.slug) },
+		func() error {
+			if err := config.ValidateAspectRatio(flags.aspectRatio); err != nil {
+				return fmt.Errorf("--aspect-ratio: %w", err)
+			}
+			return nil
+		},
 	} {
 		if err := check(); err != nil {
 			return err
@@ -119,6 +130,20 @@ func validateModeFlags(cmd *cobra.Command, flags cliFlags) error {
 		return fmt.Errorf("--resume needs --slug to find the interrupted comic")
 	case !hasPrompt && !hasVocab && !flags.resume:
 		return fmt.Errorf("--vocab is required unless --prompt or --resume is set")
+	default:
+		return nil
+	}
+}
+
+// validateSlugFlag makes sure that the slug works as one directory and file name.
+// Otherwise the run would fail, or write elsewhere, after the story is paid for.
+func validateSlugFlag(slug string) error {
+	slug = strings.TrimSpace(slug)
+	switch {
+	case slug == "." || slug == ".." || strings.ContainsAny(slug, "/\\\x00"):
+		return fmt.Errorf("--slug %q must be a plain name without path separators", slug)
+	case len(slug) > maxSlugLength:
+		return fmt.Errorf("--slug is %d bytes long, at most %d fit into the file names", len(slug), maxSlugLength)
 	default:
 		return nil
 	}

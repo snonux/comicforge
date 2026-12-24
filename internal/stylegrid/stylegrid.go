@@ -45,7 +45,7 @@ func BuildJobs(cfg *config.Config, scene string) []Job {
 	if scene == "" {
 		scene = DefaultScene
 	}
-	base := "Single full-frame illustration only. No text, lettering, captions, logos, or watermarks inside the artwork. No borders inside the image. 16:9 composition.\n\nScene (keep this layout consistent for comparison):\n" + scene + "\n\n"
+	base := "Single full-frame illustration only. No text, lettering, captions, logos, or watermarks inside the artwork. No borders inside the image.\n\nScene (keep this layout consistent for comparison):\n" + scene + "\n\n"
 
 	families := cfg.Styles.Keys()
 	var jobs []Job
@@ -97,6 +97,17 @@ func defaultMontageOptions(nCells int) MontageOptions {
 		Gutter:  6,
 		BG:      "#1a1a1a",
 	}
+}
+
+// shapedMontageOptions shapes the cells like the images, so nothing is cropped away.
+func shapedMontageOptions(aspectRatio string, cells int) (MontageOptions, error) {
+	w, h, err := provider.ParseAspectRatio(aspectRatio)
+	if err != nil {
+		return MontageOptions{}, err
+	}
+	opts := defaultMontageOptions(cells)
+	opts.CellH = max(1, opts.CellW*h/w)
+	return opts, nil
 }
 
 // GenerateMontage renders each job with img, labels tiles, and runs ImageMagick montage.
@@ -243,9 +254,6 @@ func Run(ctx context.Context, configPath, outPath, scene, aspectRatio string) er
 	if err != nil {
 		return err
 	}
-	jobs := BuildJobs(cfg, scene)
-	opts := defaultMontageOptions(len(jobs))
-
 	img, err := image.DefaultRegistry().NewFromConfig(cfg)
 	if err != nil {
 		return err
@@ -255,6 +263,11 @@ func Run(ctx context.Context, configPath, outPath, scene, aspectRatio string) er
 	}
 	if strings.TrimSpace(aspectRatio) == "" {
 		aspectRatio = "16:9"
+	}
+	jobs := BuildJobs(cfg, scene)
+	opts, err := shapedMontageOptions(aspectRatio, len(jobs))
+	if err != nil {
+		return err
 	}
 	return GenerateMontage(ctx, img, aspectRatio, jobs, outPath, opts)
 }

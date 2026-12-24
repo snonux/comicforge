@@ -3,8 +3,9 @@ package image
 import (
 	"fmt"
 	"math"
-	"strconv"
 	"strings"
+
+	"git.buetow.org/comicforge/internal/provider"
 )
 
 const (
@@ -37,11 +38,9 @@ func pixelSize(aspectRatio, size string) (string, error) {
 
 // parseAspectRatio returns the ratio in lowest terms.
 func parseAspectRatio(aspectRatio string) (int, int, error) {
-	left, right, ok := strings.Cut(strings.TrimSpace(aspectRatio), ":")
-	w, errW := strconv.Atoi(strings.TrimSpace(left))
-	h, errH := strconv.Atoi(strings.TrimSpace(right))
-	if !ok || errW != nil || errH != nil || w <= 0 || h <= 0 {
-		return 0, 0, fmt.Errorf("invalid aspect ratio %q (use W:H)", aspectRatio)
+	w, h, err := provider.ParseAspectRatio(aspectRatio)
+	if err != nil {
+		return 0, 0, err
 	}
 	a, b := w, h
 	for b != 0 {

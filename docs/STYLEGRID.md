@@ -8,7 +8,7 @@ To compare **every** line in `styles.*` plus **every** `story.genres` entry on o
 go run ./cmd/stylegrid --config config.yaml --output stylegrid.png
 ```
 
-Flags: `--scene` (override the shared scene), `--aspect-ratio` (default `16:9`), `--timeout` (default 45m). With default `config` this produces **24** style variants + **3** genre panels = **27** images. Regenerate after editing style or genre lists in YAML.
+Flags: `--scene` (override the shared scene), `--aspect-ratio` (default `16:9`, also shapes the cells), `--timeout` (default 45m). With default `config` this produces **24** style variants + **3** genre panels = **27** images. Regenerate after editing style or genre lists in YAML.
 
 `mage stylegrid` writes `stylegrid.png` in the repo root via the same command.
 

@@ -32,12 +32,12 @@ COMICFORGE_LANGUAGE_STORY_LANGUAGE=English COMICFORGE_LANGUAGE_SCRIPT=Latin \
 - `--prompts-dir` overrides the prompt template directory
 - `--style` and `--theme` override story generation hints and are also applied as context in manual prompt mode
 - `--page-format` `screen` or `comic` presets aspect ratio (`16:9` vs `2:3`) when PDF mode is `none`; see [Page shape and PDF export](PDF.md)
-- `--aspect-ratio` explicit `W:H` for the image model (highest precedence over `--page-format`, `pdf.presentation`, and `comic.aspect_ratio`)
+- `--aspect-ratio` explicit `W:H` for the image model, checked before the run starts (highest precedence over `--page-format`, `pdf.presentation`, and `comic.aspect_ratio`)
 - `--image-size` `1K`, `2K` (default), or `4K`
 - `--no-character-sheet` and `--no-lettering-check` turn off the [consistency and proofreading steps](CONFIGURATION.md#character-sheet-and-lettering-check)
 - `--pdf-jpeg-quality` JPEG quality `0`–`100` for the assembled PDF (`0` = default encoding)
 - `--pdf-presentation` `none` (default), `print` (matte + **ISO A4** PDF pages), or `book` (aged art + tilt + shadow + thick edge + **same A4** pages); also sets generation to `3:4` unless `--aspect-ratio` is set
-- `--slug` forces the output folder name
+- `--slug` forces the output folder name: a plain name without `/` or `\`, at most 200 bytes
 - `--narrate` enables narration output
 - `--narrator-voice` picks the Gemini narration voice
 - `--text-provider`, `--image-provider`, `--tts-provider` override provider names; `--image-provider` accepts `gemini` or `openrouter`, and switching it drops a configured `models.image` unless `--image-model` is given
@@ -65,7 +65,9 @@ comicforge --resume --slug demo-comic --output out --config config.yaml
 
 Provider, model and image size are not stored, so you can resume with another one,
 for example `--image-provider openrouter`. Add `--narrate` to get narration as
-well. To redraw a page you dislike, delete its PNG and resume.
+well; it uses the comic's saved story language. Ctrl-C at any stage, also during PDF
+assembly or narration, ends with an error so that an unfinished comic is noticed.
+To redraw a page you dislike, delete its PNG and resume.
 
 ## Full comic example
 

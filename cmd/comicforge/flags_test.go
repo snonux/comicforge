@@ -84,3 +84,32 @@ func TestSwitchingImageProviderDropsForeignModel(t *testing.T) {
 		}
 	}
 }
+
+func TestAspectRatioFlagIsCheckedBeforeAnythingIsPaidFor(t *testing.T) {
+	for _, mode := range [][]string{{"--vocab", "words.txt"}, {"--prompt", "a robot"}} {
+		runner, _, err := runWithRecorder(t, append(mode, "--aspect-ratio", "wide")...)
+		if err == nil || !strings.Contains(err.Error(), "aspect ratio") || runner.cfg != nil {
+			t.Errorf("%v: error = %v, runner built = %t; want an early rejection", mode, err, runner.cfg != nil)
+		}
+	}
+	runner, _, err := runWithRecorder(t, "--vocab", "words.txt", "--aspect-ratio", " 21:9 ")
+	if err != nil || runner.cfg.AspectRatio != "21:9" {
+		t.Fatalf("error = %v, runner = %+v; want ratio 21:9", err, runner.cfg)
+	}
+}
+
+func TestSlugFlag(t *testing.T) {
+	for _, bad := range []string{"a/b", "../x", `a\b`, ".", "..", "a\x00b", strings.Repeat("я", 101)} {
+		runner, _, err := runWithRecorder(t, "--vocab", "words.txt", "--slug", bad)
+		if err == nil || !strings.Contains(err.Error(), "--slug") || runner.cfg != nil {
+			t.Errorf("slug %q: error = %v, runner built = %t; want an early rejection", bad, err, runner.cfg != nil)
+		}
+	}
+	// Run and resume must agree on the directory, so both get the trimmed slug.
+	for _, mode := range [][]string{{"--vocab", "words.txt"}, {"--resume"}} {
+		runner, _, err := runWithRecorder(t, append(mode, "--slug", " горска-тайна.2 ")...)
+		if err != nil || runner.cfg.Slug != "горска-тайна.2" {
+			t.Errorf("%v: error = %v, runner = %+v; want the trimmed slug", mode, err, runner.cfg)
+		}
+	}
+}

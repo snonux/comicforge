@@ -7,7 +7,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -161,16 +160,12 @@ func drawFailure(ctx context.Context, outPath string, failure error, opts Montag
 	return nil
 }
 
-// modelMontageOptions shapes the cells like the images, so nothing is cropped away.
+// modelMontageOptions uses fewer, larger columns than the style grid.
 func modelMontageOptions(aspectRatio string, cells int) (MontageOptions, error) {
-	left, right, ok := strings.Cut(aspectRatio, ":")
-	w, errW := strconv.Atoi(strings.TrimSpace(left))
-	h, errH := strconv.Atoi(strings.TrimSpace(right))
-	if !ok || errW != nil || errH != nil || w <= 0 || h <= 0 {
-		return MontageOptions{}, fmt.Errorf("invalid aspect ratio %q (use W:H)", aspectRatio)
+	opts, err := shapedMontageOptions(aspectRatio, cells)
+	if err != nil {
+		return MontageOptions{}, err
 	}
-	opts := defaultMontageOptions(cells)
-	opts.CellH = opts.CellW * h / w
 	opts.TileX = min(cells, 3)
 	return opts, nil
 }

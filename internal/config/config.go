@@ -11,6 +11,8 @@ import (
 	"sort"
 	"strings"
 	"text/template"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/spf13/viper"
 
@@ -160,7 +162,9 @@ func StyleCategoryTitle(key string) string {
 			if p == "" {
 				continue
 			}
-			parts[i] = strings.ToUpper(p[:1]) + p[1:]
+			// Custom keys may start with a letter of several bytes.
+			first, size := utf8.DecodeRuneInString(p)
+			parts[i] = string(unicode.ToUpper(first)) + p[size:]
 		}
 		return strings.Join(parts, " ")
 	}
@@ -489,6 +493,7 @@ func (c *Config) normalize() {
 		c.PromptsDir = DefaultPromptsDir
 	}
 
+	c.Comic.AspectRatio = strings.TrimSpace(c.Comic.AspectRatio)
 	// The APIs only accept an upper-case K.
 	c.Comic.ImageSize = strings.ToUpper(strings.TrimSpace(c.Comic.ImageSize))
 	c.Comic.LetteringRetries = max(0, c.Comic.LetteringRetries)
@@ -525,7 +530,21 @@ func (c *Config) validate(opts loadOptions) error {
 		return fmt.Errorf("unknown pdf.presentation %q (use none, print, or book)", c.PDF.Presentation)
 	}
 
+	if err := ValidateAspectRatio(c.Comic.AspectRatio); err != nil {
+		return fmt.Errorf("comic.aspect_ratio: %w", err)
+	}
 	return ValidateImageSize(c.Comic.ImageSize)
+}
+
+// ValidateAspectRatio rejects ratios that no image API understands. It runs before the
+// story is paid for, and before the ratio is saved for resuming. An empty ratio selects
+// the default.
+func ValidateAspectRatio(ratio string) error {
+	if strings.TrimSpace(ratio) == "" {
+		return nil
+	}
+	_, _, err := provider.ParseAspectRatio(ratio)
+	return err
 }
 
 // ValidateImageSize rejects size tiers that no supported provider understands.

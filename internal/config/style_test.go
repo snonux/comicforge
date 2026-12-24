@@ -17,6 +17,8 @@ func TestStyleCategoryTitle(t *testing.T) {
 		{"pixel_art", "Pixel Art"},
 		{"ink_wash", "Ink Wash"},
 		{"neon_noir", "Neon Noir"},
+		{"акварел_ёж", "Акварел Ёж"},
+		{"a__b", "A  B"},
 		{"", ""},
 	}
 	for _, tt := range tests {
