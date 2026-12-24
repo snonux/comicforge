@@ -44,11 +44,6 @@ const (
 	bookAgedVignetteLevel = "50x100%" // edge darkening strength
 )
 
-// IsBookPDFPresentation reports whether p selects the book (aged / tilt / shadow) PDF pipeline.
-func IsBookPDFPresentation(p string) bool {
-	return strings.ToLower(strings.TrimSpace(p)) == pdfPresentationBook
-}
-
 // IsDINA4ClassPDFPresentation reports whether p assembles each PDF page at ISO A4 portrait
 // (210×297 mm at the configured density): print or book.
 func IsDINA4ClassPDFPresentation(p string) bool {

@@ -524,16 +524,23 @@ func (c *Config) validate(opts loadOptions) error {
 		return fmt.Errorf("unknown TTS provider: %s", c.Provider.TTS)
 	}
 
-	switch c.PDF.Presentation {
-	case "none", "print", "book":
-	default:
-		return fmt.Errorf("unknown pdf.presentation %q (use none, print, or book)", c.PDF.Presentation)
+	if err := ValidatePDFPresentation(c.PDF.Presentation); err != nil {
+		return fmt.Errorf("unknown pdf.presentation: %w", err)
 	}
-
 	if err := ValidateAspectRatio(c.Comic.AspectRatio); err != nil {
 		return fmt.Errorf("comic.aspect_ratio: %w", err)
 	}
 	return ValidateImageSize(c.Comic.ImageSize)
+}
+
+// ValidatePDFPresentation accepts the PDF page styles in lower case.
+func ValidatePDFPresentation(presentation string) error {
+	switch presentation {
+	case "none", "print", "book":
+		return nil
+	default:
+		return fmt.Errorf("%q must be none, print, or book", presentation)
+	}
 }
 
 // ValidateAspectRatio rejects ratios that no image API understands. It runs before the

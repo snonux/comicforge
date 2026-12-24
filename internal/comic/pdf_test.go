@@ -21,15 +21,3 @@ func TestIsDINA4ClassPDFPresentation(t *testing.T) {
 		}
 	}
 }
-
-func TestIsBookPDFPresentation(t *testing.T) {
-	if !IsBookPDFPresentation("book") {
-		t.Fatal("IsBookPDFPresentation(book) = false")
-	}
-	if IsBookPDFPresentation("print") {
-		t.Fatal("IsBookPDFPresentation(print) = true, want false")
-	}
-	if IsBookPDFPresentation("none") {
-		t.Fatal("IsBookPDFPresentation(none) = true, want false")
-	}
-}

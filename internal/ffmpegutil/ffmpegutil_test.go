@@ -41,7 +41,7 @@ func TestLookPathSuccess(t *testing.T) {
 }
 
 func TestCommandPrependsQuietFlags(t *testing.T) {
-	cmd := Command("/usr/bin/ffmpeg", "-y", "-i", "in.mp3", "out.mp3")
+	cmd := CommandContext(context.Background(), "/usr/bin/ffmpeg", "-y", "-i", "in.mp3", "out.mp3")
 	if cmd.Path != "/usr/bin/ffmpeg" {
 		t.Fatalf("Path = %q, want /usr/bin/ffmpeg", cmd.Path)
 	}

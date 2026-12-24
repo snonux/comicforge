@@ -2,7 +2,6 @@ package text
 
 import (
 	"fmt"
-	"reflect"
 
 	"git.buetow.org/comicforge/internal/provider"
 )
@@ -45,36 +44,13 @@ func DefaultRegistry() *Registry {
 	return registry
 }
 
-// Has reports whether a factory is registered for name.
-func (r *Registry) Has(name string) bool {
-	if r == nil || r.Registry == nil {
-		return false
-	}
-	_, ok := r.Resolve(name)
-	return ok
-}
-
 // NewFromConfig resolves the provider name from cfg and constructs it.
 func (r *Registry) NewFromConfig(cfg Config) (provider.TextProvider, error) {
 	if r == nil || r.Registry == nil {
 		return nil, fmt.Errorf("text registry is required")
 	}
-	if isNilValue(cfg) {
+	if provider.IsNil(cfg) {
 		return nil, fmt.Errorf("text config is required")
 	}
 	return r.New(cfg.TextProviderName(), cfg)
-}
-
-func isNilValue[T any](value T) bool {
-	v := reflect.ValueOf(value)
-	if !v.IsValid() {
-		return true
-	}
-
-	switch v.Kind() {
-	case reflect.Chan, reflect.Func, reflect.Interface, reflect.Map, reflect.Pointer, reflect.Slice:
-		return v.IsNil()
-	default:
-		return false
-	}
 }

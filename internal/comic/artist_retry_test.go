@@ -234,8 +234,8 @@ func TestGenerateWithRetrySupportsNilContextAndSleeper(t *testing.T) {
 	})
 	a.sleep = nil
 	a.pageRetryBase = time.Nanosecond
-	//nolint:staticcheck // Preserve the existing nil-context compatibility path.
-	if err := a.generateWithRetry(nil, provider.ImageRequest{Prompt: "prompt", OutputFile: "unused.png"}, "cover"); err != nil || calls != 2 {
+	var noContext context.Context // callers may still pass nil
+	if err := a.generateWithRetry(noContext, provider.ImageRequest{Prompt: "prompt", OutputFile: "unused.png"}, "cover"); err != nil || calls != 2 {
 		t.Fatalf("error = %v, calls = %d; want success after two calls", err, calls)
 	}
 }

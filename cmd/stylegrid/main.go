@@ -7,7 +7,9 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"os/signal"
 	"strings"
+	"syscall"
 	"time"
 
 	"git.buetow.org/comicforge/internal/stylegrid"
@@ -22,7 +24,10 @@ func main() {
 	timeout := flag.Duration("timeout", 45*time.Minute, "overall timeout for all generations + montage")
 	flag.Parse()
 
-	ctx, cancel := context.WithTimeout(context.Background(), *timeout)
+	// Cancel instead of dying on Ctrl-C, so the temporary tiles are removed.
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	ctx, cancel := context.WithTimeout(ctx, *timeout)
 	defer cancel()
 
 	run := func() error { return stylegrid.Run(ctx, *configPath, *outPath, *scene, *aspect) }

@@ -23,8 +23,6 @@ const (
 	storyPagePromptTemplate       = "story_page_prompt.md"
 	galleryPagePromptTemplate     = "gallery_page_prompt.md"
 	backCoverPromptTemplate       = "back_cover_prompt.md"
-	panelScriptPromptTemplate     = "panel_script_prompt.md"
-	bibleSystemTemplate           = "bible_system.md"
 	blurbSystemTemplate           = "blurb_system.md"
 	characterSheetTemplate        = "character_sheet_prompt.md"
 	letteringCheckTemplate        = "lettering_check_prompt.md"
@@ -50,8 +48,6 @@ const (
 	comicPageAspectRatio = "16:9"
 	comicPromptMaxChars  = 900
 	helperTimeout        = 2 * time.Minute
-	helperMaxTokens      = int32(8192)
-	helperRetryPause     = 15 * time.Second
 	narratorTimeout      = 3 * time.Minute
 	narratorChunkWords   = 100
 )
@@ -231,10 +227,6 @@ func pickStyle(styles map[string][]string, mode string) string {
 	}
 	// Unknown / empty category falls back to comic-biased selection.
 	return pickComicBiasedStyle(styleLines(styles, styleModeComic))
-}
-
-func parseGenerateResult(combined string) GenerateResult {
-	return parseGenerateResultWithDimensions(combined, defaultStoryPagesInScript, defaultStoryPanelsPerPage)
 }
 
 func parseGenerateResultWithDimensions(combined string, storyPages, panelsPerPage int) GenerateResult {

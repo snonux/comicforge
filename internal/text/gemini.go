@@ -60,7 +60,7 @@ func NewGeminiProvider(cfg *GeminiConfig) *GeminiProvider {
 		g.err = fmt.Errorf("text config is required")
 		return g
 	}
-	g.model = defaultOr(cfg.Model, DefaultModel)
+	g.model = provider.DefaultOr(cfg.Model, DefaultModel)
 	if strings.TrimSpace(cfg.APIKey) == "" {
 		g.err = fmt.Errorf("google API key is required for text generation")
 		return g
@@ -157,11 +157,4 @@ func (g *GeminiProvider) GenerateTextFromImage(ctx context.Context, prompt strin
 		return "", fmt.Errorf("no text content returned")
 	}
 	return text, nil
-}
-
-func defaultOr(value, fallback string) string {
-	if strings.TrimSpace(value) != "" {
-		return value
-	}
-	return fallback
 }

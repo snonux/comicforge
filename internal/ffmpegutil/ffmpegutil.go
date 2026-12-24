@@ -36,12 +36,6 @@ func LookPath() (string, error) {
 	return path, nil
 }
 
-// Command builds an ffmpeg command with QuietFlags prepended to args.
-// ffmpegPath must already be resolved (typically via LookPath).
-func Command(ffmpegPath string, args ...string) *exec.Cmd {
-	return CommandContext(context.Background(), ffmpegPath, args...)
-}
-
 // CommandContext builds an ffmpeg command bound to ctx, with QuietFlags prepended to args.
 // ffmpegPath must already be resolved (typically via LookPath).
 func CommandContext(ctx context.Context, ffmpegPath string, args ...string) *exec.Cmd {

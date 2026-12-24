@@ -31,11 +31,6 @@ func NewImageMagickPDFAssembler() *ImageMagickPDFAssembler {
 	}
 }
 
-// AssembleComicPDF combines comic pages into a PDF using the default ImageMagick assembler.
-func AssembleComicPDF(ctx context.Context, outputDir, titleSlug string, imagePaths []string, opts PDFAssembleOptions) (string, error) {
-	return NewImageMagickPDFAssembler().Assemble(ctx, outputDir, titleSlug, imagePaths, opts)
-}
-
 // Assemble combines comic pages into a PDF using ImageMagick convert.
 func (a *ImageMagickPDFAssembler) Assemble(ctx context.Context, outputDir, titleSlug string, imagePaths []string, opts PDFAssembleOptions) (string, error) {
 	if ctx == nil {

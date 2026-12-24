@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"reflect"
 	"strings"
 	"sync"
 )
@@ -112,21 +113,6 @@ func NewRegistry[T any, C any]() *Registry[T, C] {
 	return &Registry[T, C]{factories: make(map[string]Factory[T, C])}
 }
 
-// NewTextRegistry creates an empty text-provider registry.
-func NewTextRegistry() *Registry[TextProvider, TextConfig] {
-	return NewRegistry[TextProvider, TextConfig]()
-}
-
-// NewImageRegistry creates an empty image-provider registry.
-func NewImageRegistry() *Registry[ImageProvider, ImageConfig] {
-	return NewRegistry[ImageProvider, ImageConfig]()
-}
-
-// NewTTSRegistry creates an empty text-to-speech provider registry.
-func NewTTSRegistry() *Registry[TTSProvider, TTSConfig] {
-	return NewRegistry[TTSProvider, TTSConfig]()
-}
-
 // Register associates name with a factory. Later registrations replace earlier ones.
 func (r *Registry[T, C]) Register(name string, factory Factory[T, C]) {
 	if r == nil || factory == nil {
@@ -174,25 +160,28 @@ func (r *Registry[T, C]) New(name string, cfg C) (T, error) {
 	return factory(cfg)
 }
 
-// NewFromConfig resolves the provider name from cfg and constructs it.
-func (r *Registry[T, C]) NewFromConfig(cfg C, providerName func(C) string) (T, error) {
-	var zero T
-	if providerName == nil {
-		return zero, errors.New("provider name resolver is required")
-	}
-	return r.New(providerName(cfg), cfg)
-}
-
 // NormalizeName returns a canonical lower-case provider name.
 func NormalizeName(name string) string {
 	return strings.ToLower(strings.TrimSpace(name))
 }
 
-// IsKnownName reports whether the name matches a supported provider family.
-func IsKnownName(name string) bool {
-	switch NormalizeName(name) {
-	case Gemini, OpenAI, OpenRouter:
+// DefaultOr returns fallback when value is blank.
+func DefaultOr(value, fallback string) string {
+	if strings.TrimSpace(value) != "" {
+		return value
+	}
+	return fallback
+}
+
+// IsNil reports whether value is nil, also when an interface holds a nil pointer. The
+// registries use it because config interfaces are often filled from a *config.Config.
+func IsNil(value any) bool {
+	v := reflect.ValueOf(value)
+	switch v.Kind() {
+	case reflect.Invalid:
 		return true
+	case reflect.Chan, reflect.Func, reflect.Map, reflect.Pointer, reflect.Slice:
+		return v.IsNil()
 	default:
 		return false
 	}

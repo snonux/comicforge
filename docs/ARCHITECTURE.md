@@ -154,7 +154,6 @@ graph LR
     NAR --> TTG
     NAR --> TG
     NAR --> FF
-    PDFA --> FF
     TR --> P
     IR --> P
     TTR --> P
@@ -362,7 +361,7 @@ Configuration is loaded via **Viper** with layered priority:
 3. **Environment variables** (`COMICFORGE_*`)
 4. **CLI flags** (highest priority)
 
-Provider **name** validation does not import `image`/`text`/`tts` into `config`. The CLI (and stylegrid) inject lightweight `NameCheck` callbacks via `config.WithProviderNameChecks` so `config` stays a leaf package.
+Provider **name** validation does not import `image`/`text`/`tts` into `config`. The CLI (and stylegrid) inject lightweight `NameCheck` callbacks via `config.WithProviderNameChecks` so `config` does not depend on the backends.
 
 ```mermaid
 graph TD
@@ -540,7 +539,7 @@ comics/
 
 | Component | Technology |
 |-----------|------------|
-| Language | Go 1.25+ (see `go.mod`) |
+| Language | Go (version in `go.mod`) |
 | CLI Framework | Cobra |
 | Configuration | Viper |
 | AI Provider SDK | `google.golang.org/genai`; plain HTTP for OpenRouter |

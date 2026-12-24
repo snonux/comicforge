@@ -55,7 +55,7 @@ func NewGeminiProvider(cfg *GeminiConfig) *GeminiProvider {
 		g.err = fmt.Errorf("tts config is required")
 		return g
 	}
-	g.model = defaultOr(cfg.Model, DefaultModel)
+	g.model = provider.DefaultOr(cfg.Model, DefaultModel)
 	g.voice = cfg.Voice
 	g.languageCode = speechLanguageCode(cfg.Language)
 	if strings.TrimSpace(cfg.APIKey) == "" {
@@ -260,11 +260,4 @@ func convertFileToMP3(ctx context.Context, ffmpegPath, inputPath string, inputAr
 		return fmt.Errorf("convert audio to mp3: %w\n%s", err, strings.TrimSpace(string(out)))
 	}
 	return nil
-}
-
-func defaultOr(value, fallback string) string {
-	if strings.TrimSpace(value) != "" {
-		return value
-	}
-	return fallback
 }

@@ -65,12 +65,12 @@ func TestParseGenerateResult(t *testing.T) {
 		"P1-A: first",
 		"P1-B: second",
 	}, "\n")
-	got := parseGenerateResult(combined)
+	got := parseGenerateResultWithDimensions(combined, defaultStoryPagesInScript, defaultStoryPanelsPerPage)
 	if got.StoryText != "story text" || got.Bible != "bible text" || got.Title != "My Comic" {
-		t.Fatalf("parseGenerateResult() = %#v", got)
+		t.Fatalf("parseGenerateResultWithDimensions() = %#v", got)
 	}
 	if got.PanelScript[0][0] != "first" || got.PanelScript[0][1] != "second" {
-		t.Fatalf("parseGenerateResult() panel script = %#v", got.PanelScript)
+		t.Fatalf("parseGenerateResultWithDimensions() panel script = %#v", got.PanelScript)
 	}
 }
 

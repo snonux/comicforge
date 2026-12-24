@@ -174,10 +174,8 @@ func validatePageFormatFlag(cmd *cobra.Command, flags cliFlags) error {
 
 func validatePDFCLIOnlyFlags(cmd *cobra.Command, flags cliFlags) error {
 	if cmd.Flags().Changed("pdf-presentation") && strings.TrimSpace(flags.pdfPresentation) != "" {
-		switch strings.ToLower(strings.TrimSpace(flags.pdfPresentation)) {
-		case "none", "print", "book":
-		default:
-			return fmt.Errorf("--pdf-presentation must be none, print, or book")
+		if err := config.ValidatePDFPresentation(strings.ToLower(strings.TrimSpace(flags.pdfPresentation))); err != nil {
+			return fmt.Errorf("--pdf-presentation: %w", err)
 		}
 	}
 	if cmd.Flags().Changed("pdf-jpeg-quality") {
