@@ -32,7 +32,10 @@ func ReadVocabularyFile(filename string) ([]WordEntry, error) {
 		return nil, fmt.Errorf("read vocabulary file: %w", err)
 	}
 
-	normalized := strings.ReplaceAll(string(content), "\r\n", "\n")
+	// Windows editors may start UTF-8 files with an invisible byte order mark, which
+	// would become part of the first word.
+	normalized := strings.TrimPrefix(string(content), "\ufeff")
+	normalized = strings.ReplaceAll(normalized, "\r\n", "\n")
 	lines := strings.Split(normalized, "\n")
 	entries := make([]WordEntry, 0, len(lines))
 	for _, line := range lines {

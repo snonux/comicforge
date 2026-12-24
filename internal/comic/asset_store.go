@@ -1,6 +1,7 @@
 package comic
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -132,18 +133,24 @@ func (s *FSAssetStore) CopyGalleryPNGs(outputRoot, comicDir string) error {
 	if err := os.MkdirAll(destDir, 0o755); err != nil {
 		return fmt.Errorf("mkdir gallery: %w", err)
 	}
-	matches, err := filepath.Glob(filepath.Join(comicDir, "*_gallery_*.png"))
+	// Not filepath.Glob: it would read characters such as [ in the path as a pattern.
+	entries, err := os.ReadDir(comicDir)
 	if err != nil {
-		return err
+		return fmt.Errorf("list gallery pages: %w", err)
 	}
-	for _, src := range matches {
-		dst := filepath.Join(destDir, filepath.Base(src))
+	copied := 0
+	for _, entry := range entries {
+		if ok, err := filepath.Match("*_gallery_*.png", entry.Name()); err != nil || !ok {
+			continue
+		}
+		src, dst := filepath.Join(comicDir, entry.Name()), filepath.Join(destDir, entry.Name())
 		if err := copyFile(src, dst); err != nil {
 			return fmt.Errorf("%s -> %s: %w", src, dst, err)
 		}
+		copied++
 	}
-	if len(matches) > 0 {
-		fmt.Printf("Gallery images copied to %s (%d files)\n", destDir, len(matches))
+	if copied > 0 {
+		fmt.Printf("Gallery images copied to %s (%d files)\n", destDir, copied)
 	}
 	return nil
 }
@@ -160,9 +167,7 @@ func copyFile(src, dst string) error {
 	if err != nil {
 		return err
 	}
-	defer func() {
-		_ = out.Close()
-	}()
 	_, err = io.Copy(out, in)
-	return err
+	// A full disk may only show up on close.
+	return errors.Join(err, out.Close())
 }

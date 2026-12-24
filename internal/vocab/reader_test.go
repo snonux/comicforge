@@ -21,6 +21,14 @@ func TestReadVocabularyFile(t *testing.T) {
 			want:        nil,
 		},
 		{
+			name:        "byte order mark",
+			fileContent: "\ufeffябълка\r\nкотка",
+			want: []WordEntry{
+				{Word: "ябълка", CardType: CardTypeTranslation},
+				{Word: "котка", CardType: CardTypeTranslation},
+			},
+		},
+		{
 			name:        "words with translations",
 			fileContent: "ябълка = apple\nкотка = cat\nкуче = dog",
 			want: []WordEntry{

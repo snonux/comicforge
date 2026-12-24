@@ -238,6 +238,28 @@ func TestFSAssetStoreCopyGalleryPNGsCopyError(t *testing.T) {
 	}
 }
 
+func TestFSAssetStoreCopyGalleryPNGsFromPathWithPatternCharacters(t *testing.T) {
+	t.Parallel()
+
+	comicDir := filepath.Join(t.TempDir(), "[comics]", "slug")
+	if err := os.MkdirAll(comicDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"slug_gallery_1.png", "slug_cover.png"} {
+		if err := os.WriteFile(filepath.Join(comicDir, name), []byte(name), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	root := t.TempDir()
+	if err := NewFSAssetStore().CopyGalleryPNGs(root, comicDir); err != nil {
+		t.Fatal(err)
+	}
+	got, err := os.ReadDir(filepath.Join(root, "gallery"))
+	if err != nil || len(got) != 1 || got[0].Name() != "slug_gallery_1.png" {
+		t.Fatalf("gallery = %v, %v; want only the gallery page", got, err)
+	}
+}
+
 func TestNewRunnerDefaultsAssetStore(t *testing.T) {
 	t.Parallel()
 
