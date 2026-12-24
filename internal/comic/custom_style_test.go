@@ -6,8 +6,10 @@ import (
 	"testing"
 	"text/template"
 
-	"git.buetow.org/comicforge/prompts"
 	"gopkg.in/yaml.v3"
+
+	"git.buetow.org/comicforge/internal/provider"
+	"git.buetow.org/comicforge/prompts"
 )
 
 type embeddedStylePromptRenderer struct{}
@@ -119,7 +121,7 @@ func (embeddedStylePromptRenderer) RenderPrompt(name string, data any) (string, 
 	return out.String(), nil
 }
 
-func (p *customStyleImageProvider) GenerateImage(ctx context.Context, prompt, outputFile string) error {
-	p.prompts = append(p.prompts, prompt)
-	return p.fakeImageProvider.GenerateImage(ctx, prompt, outputFile)
+func (p *customStyleImageProvider) GenerateImage(ctx context.Context, req provider.ImageRequest) error {
+	p.prompts = append(p.prompts, req.Prompt)
+	return p.fakeImageProvider.GenerateImage(ctx, req)
 }

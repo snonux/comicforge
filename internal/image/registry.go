@@ -11,8 +11,10 @@ import (
 type Config interface {
 	provider.ImageConfig
 	GoogleAPIKey() string
+	OpenRouterAPIKey() string
+	// ImageModel may be empty, which selects the provider's own default.
 	ImageModel() string
-	ImageTextModel() string
+	ImageSize() string
 	ComicAspectRatio() string
 }
 
@@ -32,21 +34,35 @@ func NewRegistry() *Registry {
 func DefaultRegistry() *Registry {
 	registry := NewRegistry()
 	registry.Register(Gemini, func(cfg Config) (Provider, error) {
-		geminiProvider := NewGeminiProvider(&GeminiConfig{
+		return available(NewGeminiProvider(&GeminiConfig{
 			APIKey:      cfg.GoogleAPIKey(),
 			Model:       cfg.ImageModel(),
-			TextModel:   cfg.ImageTextModel(),
 			AspectRatio: cfg.ComicAspectRatio(),
-		})
-		if err := geminiProvider.IsAvailable(); err != nil {
-			return nil, err
-		}
-		return geminiProvider, nil
+			Size:        cfg.ImageSize(),
+		}))
+	})
+	registry.Register(OpenRouter, func(cfg Config) (Provider, error) {
+		return available(NewOpenRouterProvider(&OpenRouterConfig{
+			APIKey:      cfg.OpenRouterAPIKey(),
+			Model:       cfg.ImageModel(),
+			AspectRatio: cfg.ComicAspectRatio(),
+			Size:        cfg.ImageSize(),
+		}))
 	})
 	registry.Register(OpenAI, func(Config) (Provider, error) {
-		return nil, fmt.Errorf("image provider %q is not implemented", OpenAI)
+		// OpenRouter already serves these models, so point there instead of failing
+		// with a dead end.
+		return nil, fmt.Errorf("image provider %q is not implemented; use %q with model %q", OpenAI, OpenRouter, DefaultOpenRouterImageModel)
 	})
 	return registry
+}
+
+// available returns p only when its setup succeeded.
+func available(p Provider) (Provider, error) {
+	if err := p.IsAvailable(); err != nil {
+		return nil, err
+	}
+	return p, nil
 }
 
 // Has reports whether a factory is registered for name.

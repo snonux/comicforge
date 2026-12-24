@@ -56,7 +56,7 @@ func Clean() error {
 	return sh.RunV("rm", "-f", binaryName)
 }
 
-// Stylegrid renders stylegrid.png (all style lines + story genres from config) via Gemini; requires ImageMagick montage.
+// Stylegrid renders stylegrid.png (all style lines + story genres from config) with the configured image provider; requires ImageMagick montage.
 func Stylegrid() error {
 	return sh.RunV("go", "run", "./cmd/stylegrid", "--output", "stylegrid.png")
 }

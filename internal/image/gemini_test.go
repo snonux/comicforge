@@ -4,391 +4,79 @@ import (
 	"bytes"
 	"context"
 	"encoding/base64"
+	"encoding/json"
 	"errors"
-	"io"
 	"net/http"
-	"net/http/httptest"
+	"path/filepath"
 	"strings"
 	"testing"
 
 	"google.golang.org/genai"
+
+	"git.buetow.org/comicforge/internal/provider"
 )
 
-func TestNewGeminiProvider(t *testing.T) {
+func TestGeminiProviderNoAPIKey(t *testing.T) {
 	t.Parallel()
 
-	client := mustNewGeminiProvider(t, &GeminiConfig{APIKey: "test-key"})
-	if client.config == nil {
-		t.Fatal("expected normalized config")
+	p := NewGeminiProvider(&GeminiConfig{})
+	var genErr *GenerationError
+	if err := p.IsAvailable(); !errors.As(err, &genErr) || genErr.Code != "NO_API_KEY" {
+		t.Fatalf("IsAvailable() = %v, want NO_API_KEY", err)
 	}
-	if client.config.Model != DefaultGeminiImageModel {
-		t.Fatalf("expected default model %q, got %q", DefaultGeminiImageModel, client.config.Model)
-	}
-	if client.config.TextModel != DefaultGeminiTextModel {
-		t.Fatalf("expected default text model %q, got %q", DefaultGeminiTextModel, client.config.TextModel)
-	}
-	if client.Name() != Gemini {
-		t.Fatalf("Name() = %q, want %q", client.Name(), Gemini)
+	err := p.GenerateImage(context.Background(), provider.ImageRequest{Prompt: "x", OutputFile: "y"})
+	if !provider.IsPermanent(err) {
+		t.Fatalf("a missing key must not be retried: %v", err)
 	}
 }
 
-func mustNewGeminiProvider(t *testing.T, cfg *GeminiConfig) *GeminiProvider {
-	t.Helper()
-
-	client := NewGeminiProvider(cfg)
-	if client == nil {
-		t.Fatal("expected client")
-	}
-	return client
-}
-
-func TestGeminiProvider_NoAPIKey(t *testing.T) {
-	client := NewGeminiProvider(&GeminiConfig{})
-
-	_, err := client.Search(context.Background(), DefaultSearchOptions("ябълка"))
-	if err == nil {
-		t.Fatal("expected error for missing API key")
-	}
-
-	var searchErr *SearchError
-	if !errors.As(err, &searchErr) {
-		t.Fatalf("expected SearchError, got %T", err)
-	}
-	if searchErr.Code != "NO_API_KEY" {
-		t.Fatalf("expected NO_API_KEY error, got %s", searchErr.Code)
-	}
-}
-
-func TestGeminiProvider_Search_CustomPromptSkipsTextGeneration(t *testing.T) {
-	stubText := func(context.Context, *GeminiProvider, string, string, string, float32, int32) (string, error) {
-		t.Fatal("unexpected text generation for custom prompt")
-		return "", nil
-	}
-
-	var gotPrompt string
-	stubImage := func(_ context.Context, _ *GeminiProvider, prompt, _ string) ([]byte, string, error) {
-		gotPrompt = prompt
-		return mustJPEGBytes(t), "image/jpeg", nil
-	}
-
-	client := NewGeminiProvider(&GeminiConfig{APIKey: "test-key"})
-	client.generateText = stubText
-	client.generateImage = stubImage
-	callbackCalled := false
-	client.SetPromptCallback(func(prompt string) {
-		callbackCalled = true
-		if prompt != "custom flashcard prompt" {
-			t.Fatalf("callback prompt = %q, want %q", prompt, "custom flashcard prompt")
-		}
-	})
-
-	results, err := client.Search(context.Background(), &SearchOptions{
-		Query:        "ябълка",
-		Translation:  "banana",
-		CustomPrompt: " custom flashcard prompt ",
-	})
-	if err != nil {
-		t.Fatalf("Search() unexpected error: %v", err)
-	}
-	if gotPrompt != "custom flashcard prompt" {
-		t.Fatalf("image prompt = %q, want %q", gotPrompt, "custom flashcard prompt")
-	}
-	if !callbackCalled {
-		t.Fatal("expected prompt callback to be called")
-	}
-	if client.LastPrompt() != "custom flashcard prompt" {
-		t.Fatalf("LastPrompt() = %q, want %q", client.LastPrompt(), "custom flashcard prompt")
-	}
-	if len(results) != 1 {
-		t.Fatalf("expected 1 result, got %d", len(results))
-	}
-	if results[0].Source != Gemini {
-		t.Fatalf("Source = %q, want %q", results[0].Source, Gemini)
-	}
-	if !strings.HasPrefix(results[0].URL, geminiDataPrefix) {
-		t.Fatalf("expected PNG data URI, got %q", results[0].URL)
-	}
-}
-
-func TestGeminiProvider_UsesConfiguredAspectRatio(t *testing.T) {
-	stubText := func(context.Context, *GeminiProvider, string, string, string, float32, int32) (string, error) {
-		t.Fatal("unexpected text generation for configured aspect ratio")
-		return "", nil
-	}
-
-	var gotAspectRatio string
-	stubImage := func(_ context.Context, _ *GeminiProvider, prompt, aspectRatio string) ([]byte, string, error) {
-		gotAspectRatio = aspectRatio
-		return mustJPEGBytes(t), "image/jpeg", nil
-	}
-
-	client := NewGeminiProvider(&GeminiConfig{APIKey: "test-key", AspectRatio: "1:1"})
-	client.generateText = stubText
-	client.generateImage = stubImage
-	if err := client.GenerateImage(context.Background(), "Art style: comic.", t.TempDir()+"/out.png"); err != nil {
-		t.Fatalf("GenerateImage() unexpected error: %v", err)
-	}
-	if got, want := gotAspectRatio, "1:1"; got != want {
-		t.Fatalf("aspect ratio = %q, want %q", got, want)
-	}
-}
-
-func TestGeminiProvider_Search_CustomPromptWithoutTranslationKeepsDescriptionSimple(t *testing.T) {
-	stubText := func(context.Context, *GeminiProvider, string, string, string, float32, int32) (string, error) {
-		t.Fatal("unexpected text generation for custom prompt")
-		return "", nil
-	}
-
-	stubImage := func(_ context.Context, _ *GeminiProvider, _ string, _ string) ([]byte, string, error) {
-		return mustJPEGBytes(t), "image/jpeg", nil
-	}
-
-	client := NewGeminiProvider(&GeminiConfig{APIKey: "test-key"})
-	client.generateText = stubText
-	client.generateImage = stubImage
-	results, err := client.Search(context.Background(), &SearchOptions{
-		Query:        "ябълка",
-		CustomPrompt: "custom flashcard prompt",
-	})
-	if err != nil {
-		t.Fatalf("Search() unexpected error: %v", err)
-	}
-	if len(results) != 1 {
-		t.Fatalf("expected 1 result, got %d", len(results))
-	}
-	if got := results[0].Description; got != "Generated educational image for ябълка" {
-		t.Fatalf("Description = %q, want %q", got, "Generated educational image for ябълка")
-	}
-}
-
-func TestGeminiProvider_Search_PreservesLongCustomPrompt(t *testing.T) {
+func TestGeminiProviderSendsAspectRatioAndSize(t *testing.T) {
 	for _, tt := range []struct {
-		name   string
-		prompt string
+		name, model, size, override string
+		wantRatio, wantSize         string
 	}{
-		{"ASCII", strings.Repeat("story instructions ", 4000) + "FINAL STYLE LOCK"},
-		{"Cyrillic", strings.Repeat("Героят носи синя дреха.\n", 2000) + "Последен диалог: „Да тръгваме!“"},
+		{name: "defaults", wantRatio: "1:1", wantSize: "2K"},
+		{name: "configured size and ratio override", size: "4K", override: "2:3", wantRatio: "2:3", wantSize: "4K"},
+		{name: "fixed-resolution model", model: "gemini-2.5-flash-image", wantRatio: "1:1", wantSize: ""},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			prompt := tt.prompt
-			client := NewGeminiProvider(&GeminiConfig{APIKey: "test-key"})
-			client.generateText = func(context.Context, *GeminiProvider, string, string, string, float32, int32) (string, error) {
-				t.Fatal("unexpected text generation for custom prompt")
-				return "", nil
+			var got struct {
+				GenerationConfig struct {
+					ImageConfig struct{ AspectRatio, ImageSize string }
+				}
 			}
-			var gotPrompt, callbackPrompt string
-			client.generateImage = func(_ context.Context, _ *GeminiProvider, prompt, _ string) ([]byte, string, error) {
-				gotPrompt = prompt
-				return mustPNGBytes(t), "image/png", nil
+			p := NewGeminiProvider(&GeminiConfig{
+				APIKey: "test-key", Model: tt.model, AspectRatio: "1:1", Size: tt.size,
+				newClient: func(ctx context.Context, cfg *genai.ClientConfig) (*genai.Client, error) {
+					cfg.HTTPClient = &http.Client{Transport: promptTestTransport(func(req *http.Request) (*http.Response, error) {
+						if err := json.NewDecoder(req.Body).Decode(&got); err != nil {
+							t.Error(err)
+						}
+						body := `{"candidates":[{"content":{"parts":[{"inlineData":{"data":"` + base64.StdEncoding.EncodeToString(mustJPEGBytes(t)) + `"}}]}}]}`
+						return promptTestResponse(http.StatusOK, body), nil
+					})}
+					return genai.NewClient(ctx, cfg)
+				},
+			})
+			req := provider.ImageRequest{Prompt: "a fox", OutputFile: filepath.Join(t.TempDir(), "out.png"), AspectRatio: tt.override}
+			if err := p.GenerateImage(context.Background(), req); err != nil {
+				t.Fatal(err)
 			}
-			client.SetPromptCallback(func(prompt string) { callbackPrompt = prompt })
-
-			results, err := client.Search(context.Background(), &SearchOptions{CustomPrompt: " \n" + prompt + "\n "})
-			if err != nil {
-				t.Fatalf("Search() error = %v", err)
-			}
-			if gotPrompt != prompt || client.LastPrompt() != prompt || callbackPrompt != prompt {
-				t.Fatalf("custom prompt changed: sent %d bytes, want %d", len(gotPrompt), len(prompt))
-			}
-			if len(results) != 1 {
-				t.Fatalf("got %d results, want 1", len(results))
+			image := got.GenerationConfig.ImageConfig
+			if image.AspectRatio != tt.wantRatio || image.ImageSize != tt.wantSize {
+				t.Fatalf("image config = %+v, want ratio %q and size %q", image, tt.wantRatio, tt.wantSize)
 			}
 		})
 	}
 }
 
-func TestGeminiProvider_GenerateImage_UsesCustomPrompt(t *testing.T) {
-	stubText := func(context.Context, *GeminiProvider, string, string, string, float32, int32) (string, error) {
-		t.Fatal("unexpected text generation for comic prompt")
-		return "", nil
-	}
-
-	var gotPrompt string
-	stubImage := func(_ context.Context, _ *GeminiProvider, prompt, _ string) ([]byte, string, error) {
-		gotPrompt = prompt
-		return mustJPEGBytes(t), "image/jpeg", nil
-	}
-
-	client := NewGeminiProvider(&GeminiConfig{APIKey: "test-key"})
-	client.generateText = stubText
-	client.generateImage = stubImage
-	if err := client.GenerateImage(context.Background(), "Art style: comic. FULL-BLEED SINGLE ILLUSTRATION.", t.TempDir()+"/out.png"); err != nil {
-		t.Fatalf("GenerateImage() unexpected error: %v", err)
-	}
-	if gotPrompt != "Art style: comic. FULL-BLEED SINGLE ILLUSTRATION." {
-		t.Fatalf("GenerateImage() prompt = %q, want custom prompt", gotPrompt)
-	}
-}
-
-func TestGeminiProvider_Search_GeneratedPromptFlow(t *testing.T) {
-	originalStyles := append([]string(nil), ArtisticStyles...)
-	t.Cleanup(func() {
-		ArtisticStyles = originalStyles
+func TestGeminiProviderRetriesServerErrors(t *testing.T) {
+	p := newPromptTestProvider(t, func(*http.Request) (*http.Response, error) {
+		return promptTestResponse(http.StatusServiceUnavailable, `{"error":{"code":503,"message":"overloaded","status":"UNAVAILABLE"}}`), nil
 	})
-
-	ArtisticStyles = []string{"Photorealism"}
-
-	var sceneCalls int
-	var gotPrompt string
-	var callbackPrompt string
-	stubText := func(_ context.Context, _ *GeminiProvider, _, systemPrompt, userPrompt string, temperature float32, maxOutputTokens int32) (string, error) {
-		if strings.Contains(systemPrompt, "educational flashcards for language learning") {
-			sceneCalls++
-			if temperature != 0.7 || maxOutputTokens != 100 {
-				t.Fatalf("scene params = %v/%d, want 0.7/100", temperature, maxOutputTokens)
-			}
-			if !strings.Contains(userPrompt, "apple") {
-				t.Fatalf("scene prompt = %q, want English translation", userPrompt)
-			}
-			return "A bright apple sits centered on a wooden table.", nil
-		}
-		t.Fatalf("unexpected system prompt: %q", systemPrompt)
-		return "", nil
-	}
-
-	stubImage := func(_ context.Context, _ *GeminiProvider, prompt, _ string) ([]byte, string, error) {
-		gotPrompt = prompt
-		return mustJPEGBytes(t), "image/jpeg", nil
-	}
-
-	client := NewGeminiProvider(&GeminiConfig{APIKey: "test-key"})
-	client.generateText = stubText
-	client.generateImage = stubImage
-	callbackCalled := false
-	client.SetPromptCallback(func(prompt string) {
-		callbackCalled = true
-		callbackPrompt = prompt
-	})
-
-	results, err := client.Search(context.Background(), &SearchOptions{
-		Query:       "ябълка",
-		Translation: "apple",
-	})
-	if err != nil {
-		t.Fatalf("Search() unexpected error: %v", err)
-	}
-	if sceneCalls != 1 {
-		t.Fatalf("sceneCalls = %d, want 1", sceneCalls)
-	}
-	if !callbackCalled {
-		t.Fatal("expected prompt callback to be called")
-	}
-	if callbackPrompt != gotPrompt {
-		t.Fatalf("prompt callback = %q, want %q", callbackPrompt, gotPrompt)
-	}
-	if client.LastPrompt() != gotPrompt {
-		t.Fatalf("LastPrompt() = %q, want %q", client.LastPrompt(), gotPrompt)
-	}
-	if len(results) != 1 {
-		t.Fatalf("expected 1 result, got %d", len(results))
-	}
-
-	result := results[0]
-	if result.Source != Gemini {
-		t.Fatalf("Source = %q, want %q", result.Source, Gemini)
-	}
-	if result.Width != 1 || result.Height != 1 {
-		t.Fatalf("Size = %dx%d, want %dx%d", result.Width, result.Height, 1, 1)
-	}
-	if !strings.Contains(result.Description, "apple") {
-		t.Fatalf("Description = %q, want translated word", result.Description)
-	}
-	if !strings.Contains(gotPrompt, "Generate a Photorealism educational flashcard image illustrating \"apple\".") {
-		t.Fatalf("Prompt = %q, want translated subject in generated prompt", gotPrompt)
-	}
-	if !strings.Contains(gotPrompt, "Scene: A bright apple sits centered on a wooden table.") {
-		t.Fatalf("Prompt = %q, want generated scene in prompt", gotPrompt)
-	}
-	if result.Attribution == "" {
-		t.Fatal("expected result attribution to be populated")
-	}
-	if got := client.GetAttribution(&result); got != result.Attribution {
-		t.Fatalf("GetAttribution() = %q, want result attribution %q", got, result.Attribution)
-	}
-
-	reader, err := client.Download(context.Background(), result.URL)
-	if err != nil {
-		t.Fatalf("Download() unexpected error: %v", err)
-	}
-	t.Cleanup(func() {
-		_ = reader.Close()
-	})
-
-	data, err := io.ReadAll(reader)
-	if err != nil {
-		t.Fatalf("ReadAll() unexpected error: %v", err)
-	}
-	if !bytes.HasPrefix(data, []byte("\x89PNG\r\n\x1a\n")) {
-		t.Fatalf("Search output was not normalized to PNG")
-	}
-}
-
-func TestGeminiProvider_Search_InvalidOptions(t *testing.T) {
-	t.Parallel()
-
-	client := NewGeminiProvider(&GeminiConfig{APIKey: "test-key"})
-	_, err := client.Search(context.Background(), nil)
-	if err == nil {
-		t.Fatal("expected error for nil options")
-	}
-
-	var searchErr *SearchError
-	if !errors.As(err, &searchErr) {
-		t.Fatalf("expected SearchError, got %T", err)
-	}
-	if searchErr.Code != "INVALID_OPTIONS" {
-		t.Fatalf("expected INVALID_OPTIONS, got %s", searchErr.Code)
-	}
-}
-
-func TestGeminiProvider_DownloadDataURI(t *testing.T) {
-	client := &GeminiProvider{}
-	payload := mustPNGBytes(t)
-	url := geminiDataPrefix + base64.StdEncoding.EncodeToString(payload)
-
-	reader, err := client.Download(context.Background(), url)
-	if err != nil {
-		t.Fatalf("Download() unexpected error: %v", err)
-	}
-	t.Cleanup(func() {
-		_ = reader.Close()
-	})
-
-	data, err := io.ReadAll(reader)
-	if err != nil {
-		t.Fatalf("ReadAll() unexpected error: %v", err)
-	}
-	if !bytes.Equal(data, payload) {
-		t.Fatalf("Download() = %v, want %v", data, payload)
-	}
-}
-
-func TestGeminiProvider_DownloadHTTPFallback(t *testing.T) {
-	client := &GeminiProvider{}
-	payload := []byte("fallback image bytes")
-
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodGet {
-			t.Fatalf("request method = %s, want GET", r.Method)
-		}
-		_, _ = w.Write(payload)
-	}))
-	t.Cleanup(server.Close)
-
-	reader, err := client.Download(context.Background(), server.URL)
-	if err != nil {
-		t.Fatalf("Download() unexpected error: %v", err)
-	}
-	t.Cleanup(func() {
-		_ = reader.Close()
-	})
-
-	data, err := io.ReadAll(reader)
-	if err != nil {
-		t.Fatalf("ReadAll() unexpected error: %v", err)
-	}
-	if !bytes.Equal(data, payload) {
-		t.Fatalf("Download() = %v, want %v", data, payload)
+	err := p.GenerateImage(context.Background(), provider.ImageRequest{Prompt: "x", OutputFile: filepath.Join(t.TempDir(), "x.png")})
+	if err == nil || provider.IsPermanent(err) {
+		t.Fatalf("overload error = %v, want a retryable failure", err)
 	}
 }
 
@@ -396,55 +84,22 @@ func TestExtractGeneratedImage(t *testing.T) {
 	t.Parallel()
 
 	want := mustPNGBytes(t)
-	resp := &genai.GenerateContentResponse{
-		Candidates: []*genai.Candidate{
-			{
-				Content: &genai.Content{
-					Parts: []*genai.Part{
-						{InlineData: &genai.Blob{Data: want, MIMEType: "image/png"}},
-					},
-				},
-			},
-		},
+	image := func(data []byte, thought bool) *genai.Part {
+		return &genai.Part{InlineData: &genai.Blob{Data: data}, Thought: thought}
+	}
+	resp := &genai.GenerateContentResponse{Candidates: []*genai.Candidate{{
+		Content: &genai.Content{Parts: []*genai.Part{image([]byte("draft"), true), {Text: "done"}, image(want, false)}},
+	}}}
+	got, err := extractGeneratedImage(resp)
+	if err != nil || !bytes.Equal(got, want) {
+		t.Fatalf("extractGeneratedImage() = %q, %v; want the final image, not the draft", got, err)
 	}
 
-	got, mimeType, err := extractGeneratedImage(resp)
-	if err != nil {
-		t.Fatalf("extractGeneratedImage() error = %v", err)
+	blocked := &genai.GenerateContentResponse{Candidates: []*genai.Candidate{{FinishReason: "IMAGE_SAFETY"}}}
+	if _, err := extractGeneratedImage(blocked); err == nil || !strings.Contains(err.Error(), "IMAGE_SAFETY") {
+		t.Fatalf("blocked response error = %v, want the finish reason", err)
 	}
-	if mimeType != "image/png" {
-		t.Fatalf("mimeType = %q, want %q", mimeType, "image/png")
-	}
-	if !bytes.Equal(got, want) {
-		t.Fatalf("extractGeneratedImage() = %v, want %v", got, want)
-	}
-}
-
-func TestEncodeAndNormalizePNG(t *testing.T) {
-	t.Parallel()
-
-	jpegBytes := mustJPEGBytes(t)
-	pngBytes, err := normalizePNG(jpegBytes, "image/jpeg")
-	if err != nil {
-		t.Fatalf("normalizePNG() unexpected error: %v", err)
-	}
-	if !bytes.HasPrefix(pngBytes, []byte("\x89PNG\r\n\x1a\n")) {
-		t.Fatalf("normalizePNG() did not return PNG data")
-	}
-
-	dataURL, err := encodeDataURL(jpegBytes, "image/jpeg")
-	if err != nil {
-		t.Fatalf("encodeDataURL() unexpected error: %v", err)
-	}
-	if !strings.HasPrefix(dataURL, geminiDataPrefix) {
-		t.Fatalf("encodeDataURL() = %q, want PNG data URI", dataURL)
-	}
-}
-
-func TestDecodeDataURIErrors(t *testing.T) {
-	t.Parallel()
-
-	if _, err := decodeDataURL("not-a-data-uri"); err == nil {
-		t.Fatal("expected error for invalid data URI")
+	if _, err := extractGeneratedImage(nil); err == nil {
+		t.Fatal("expected an error for a nil response")
 	}
 }

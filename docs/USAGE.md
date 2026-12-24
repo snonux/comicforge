@@ -28,16 +28,19 @@ COMICFORGE_LANGUAGE_STORY_LANGUAGE=English COMICFORGE_LANGUAGE_SCRIPT=Latin \
 
 - `--output` sets the root output directory
 - `--prompt` generates a single image from a direct prompt and skips the story flow
+- `--resume` finishes the interrupted comic named by `--slug`; see [Output and reruns](#output-and-reruns)
 - `--prompts-dir` overrides the prompt template directory
 - `--style` and `--theme` override story generation hints and are also applied as context in manual prompt mode
 - `--page-format` `screen` or `comic` presets aspect ratio (`16:9` vs `2:3`) when PDF mode is `none`; see [Page shape and PDF export](PDF.md)
-- `--aspect-ratio` explicit `W:H` for Gemini (highest precedence over `--page-format`, `pdf.presentation`, and `comic.aspect_ratio`)
+- `--aspect-ratio` explicit `W:H` for the image model (highest precedence over `--page-format`, `pdf.presentation`, and `comic.aspect_ratio`)
+- `--image-size` `1K`, `2K` (default), or `4K`
+- `--no-character-sheet` and `--no-lettering-check` turn off the [consistency and proofreading steps](CONFIGURATION.md#character-sheet-and-lettering-check)
 - `--pdf-jpeg-quality` JPEG quality `0`–`100` for the assembled PDF (`0` = default encoding)
 - `--pdf-presentation` `none` (default), `print` (matte + **ISO A4** PDF pages), or `book` (aged art + tilt + shadow + thick edge + **same A4** pages); also sets generation to `3:4` unless `--aspect-ratio` is set
 - `--slug` forces the output folder name
 - `--narrate` enables narration output
 - `--narrator-voice` picks the Gemini narration voice
-- `--text-provider`, `--image-provider`, `--tts-provider` override provider names
+- `--text-provider`, `--image-provider`, `--tts-provider` override provider names; `--image-provider` accepts `gemini` or `openrouter`, and switching it drops a configured `models.image` unless `--image-model` is given
 - `--text-model`, `--image-model`, `--image-text-model`, `--tts-model` override model IDs
 - `--ultra-realistic` and `--no-ultra-realistic` force photorealistic or classic comic rendering; without either flag ComicForge uses `story.realistic_weight` (see [Style selection](CONFIGURATION.md#style-selection))
 - `--version` prints the application version
@@ -50,11 +53,19 @@ reruns reuse page images only when the complete generated story bundle,
 vocabulary, and artwork settings match. A new story with the same title or
 `--slug` stops before replacing existing artifacts; choose a different `--slug`
 or output directory. Existing assets, PDFs, or gallery files without an identity
-also require a different destination. Story generation still runs on each
-invocation, so a new model response may prevent a resume. Use an explicit `--style` for a stable
-style when retrying an interrupted generation.
-Template overrides and provider/model changes are outside this identity check;
-choose a new destination when changing those inputs.
+also require a different destination.
+
+If a run is interrupted or fails, finish it with `--resume` instead of starting
+again. It uses the saved story and artwork settings, draws only the missing
+pages, and builds the PDF:
+
+```bash
+comicforge --resume --slug demo-comic --output out --config config.yaml
+```
+
+Provider, model and image size are not stored, so you can resume with another one,
+for example `--image-provider openrouter`. Add `--narrate` to get narration as
+well. To redraw a page you dislike, delete its PNG and resume.
 
 ## Full comic example
 

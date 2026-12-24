@@ -4,8 +4,8 @@
 # Command-line flags always take precedence over config values.
 
 provider:
-  # Supported today: gemini.
-  # Future providers can be added here when ComicForge grows new backends.
+  # text and tts: gemini. image: gemini, or openrouter for models from OpenAI,
+  # ByteDance, Black Forest Labs, Qwen and others.
   text: gemini
   image: gemini
   tts: gemini
@@ -13,20 +13,33 @@ provider:
 api:
   # Required for Gemini-backed providers.
   google_api_key: ""
+  # Required for provider.image: openrouter. Fallback env: OPENROUTER_API_KEY.
+  openrouter_api_key: ""
 
 models:
-  text: gemini-2.5-flash
-  image: gemini-3.1-flash-image-preview
-  image_text: gemini-2.5-flash
-  tts: gemini-2.5-flash-preview-tts
+  text: gemini-3.8-flash
+  # Empty = the image provider's default: gemini-nano-banana-3, or
+  # openai/gpt-image-2.6-sunburst with openrouter.
+  image: ""
+  # Reads finished pages to proofread their lettering.
+  image_text: gemini-3.8-flash
+  tts: gemini-3.8-flash-tts
 
 comic:
   story_pages: 5
   gallery_pages: 5
   # 4 panels → prompt asks for ≥3 horizontal rows (not a 2×2-only layout).
   panels_per_page: 4
-  # Gemini image aspect ratio. CLI: --aspect-ratio wins. With pdf.presentation print|book, defaults to 3:4 (A4-class) unless --aspect-ratio is set.
+  # Image aspect ratio. CLI: --aspect-ratio wins. With pdf.presentation print|book, defaults to 3:4 (A4-class) unless --aspect-ratio is set.
   aspect_ratio: "16:9"
+  # 1K, 2K, or 4K. 2K suits A4 print; not every model offers 4K.
+  image_size: "2K"
+  # Draw a character model sheet first and pass it to every page (one extra image).
+  character_sheet: true
+  # Proofread titles and speech bubbles, and repair misspelled text. Each repair is one
+  # extra image; lettering_retries limits them per page.
+  lettering_check: true
+  lettering_retries: 2
   prompt_max_chars: 900
   page_max_retries: 5
   page_retry_base_seconds: 15

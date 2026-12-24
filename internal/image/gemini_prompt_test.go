@@ -16,6 +16,7 @@ import (
 
 	"google.golang.org/genai"
 
+	"git.buetow.org/comicforge/internal/provider"
 	"git.buetow.org/comicforge/prompts"
 )
 
@@ -55,10 +56,13 @@ func TestGeminiProvider_GenerateImage_ReportsPromptRejection(t *testing.T) {
 			return promptTestResponse(http.StatusBadRequest, `{"error":{"code":400,"message":"model input limit exceeded","status":"INVALID_ARGUMENT"}}`), nil
 		})
 		output := filepath.Join(t.TempDir(), "rejected.png")
-		err := client.GenerateImageWithReferences(context.Background(), prompt, output, refs)
-		var searchErr *SearchError
-		if !errors.As(err, &searchErr) || searchErr.Code != "API_ERROR" || !strings.Contains(err.Error(), "model input limit exceeded") {
-			t.Fatalf("GenerateImageWithReferences() error = %v, want model rejection", err)
+		err := client.GenerateImage(context.Background(), provider.ImageRequest{Prompt: prompt, OutputFile: output, References: refs})
+		var genErr *GenerationError
+		if !errors.As(err, &genErr) || genErr.Code != "API_ERROR" || !strings.Contains(err.Error(), "model input limit exceeded") {
+			t.Fatalf("GenerateImage() error = %v, want model rejection", err)
+		}
+		if !provider.IsPermanent(err) {
+			t.Fatalf("rejected input must not be retried: %v", err)
 		}
 		if calls != 1 {
 			t.Fatalf("API calls = %d, want one request with the full prompt", calls)
@@ -76,7 +80,7 @@ func TestGeminiProvider_GenerateImage_RejectsBlankPrompt(t *testing.T) {
 	})
 	for _, prompt := range []string{"", " \n\t "} {
 		output := filepath.Join(t.TempDir(), "blank.png")
-		if err := client.GenerateImage(context.Background(), prompt, output); err == nil || !strings.Contains(err.Error(), "prompt is required") {
+		if err := client.GenerateImage(context.Background(), provider.ImageRequest{Prompt: prompt, OutputFile: output}); err == nil || !strings.Contains(err.Error(), "prompt is required") {
 			t.Fatalf("GenerateImage(%q) error = %v, want required prompt error", prompt, err)
 		}
 		if _, err := os.Stat(output); !errors.Is(err, os.ErrNotExist) {
@@ -122,14 +126,13 @@ func checkRenderedPromptRequest(t *testing.T, prompt string, withRefs bool) {
 		body := `{"candidates":[{"content":{"parts":[{"inlineData":{"mimeType":"image/png","data":"` + base64.StdEncoding.EncodeToString(payload) + `"}}]}}]}`
 		return promptTestResponse(http.StatusOK, body), nil
 	})
-	var callbackPrompt string
-	client.SetPromptCallback(func(prompt string) { callbackPrompt = prompt })
 	output := filepath.Join(t.TempDir(), "page.png")
-	if err := client.GenerateImageWithReferencesAndAspectRatio(context.Background(), prompt, output, refs, "2:3"); err != nil {
-		t.Fatalf("GenerateImageWithReferencesAndAspectRatio() error = %v", err)
+	req := provider.ImageRequest{Prompt: prompt, OutputFile: output, References: refs, AspectRatio: "2:3"}
+	if err := client.GenerateImage(context.Background(), req); err != nil {
+		t.Fatalf("GenerateImage() error = %v", err)
 	}
-	if calls != 1 || client.LastPrompt() != prompt || callbackPrompt != prompt {
-		t.Fatalf("prompt changed or API calls = %d, want 1", calls)
+	if calls != 1 {
+		t.Fatalf("API calls = %d, want 1", calls)
 	}
 	got, err := os.ReadFile(output)
 	if err != nil || !bytes.Equal(got, payload) {

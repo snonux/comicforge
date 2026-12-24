@@ -12,6 +12,7 @@ import (
 	"unicode/utf8"
 
 	"git.buetow.org/comicforge/internal/ffmpegutil"
+	"git.buetow.org/comicforge/internal/provider"
 )
 
 func stubArtistSeams(a *Artist) {
@@ -973,7 +974,7 @@ func TestGenerateWithRetryUsesConfiguredRetriesAndBackoff(t *testing.T) {
 	}
 	artist.validateImage = func(context.Context, string, string, string) error { return nil }
 
-	err := artist.generateWithRetry(context.Background(), "prompt", filepath.Join(t.TempDir(), "out.png"), "cover page", nil)
+	err := artist.generateWithRetry(context.Background(), provider.ImageRequest{Prompt: "prompt", OutputFile: filepath.Join(t.TempDir(), "out.png")}, "cover page")
 	if err == nil {
 		t.Fatal("generateWithRetry() error = nil, want failure")
 	}
@@ -1039,6 +1040,20 @@ func TestNarrateConclusionDoesNotAcceptPartialConcatFallback(t *testing.T) {
 	}
 }
 
+func TestNarrationSendsOnlyTheStoryAsTranscript(t *testing.T) {
+	t.Parallel()
+
+	tts := &recordingTTSProvider{}
+	n := NewNarrator(&NarratorConfig{MainProvider: tts, Prompts: fakePromptRenderer{}})
+	if _, err := n.narrateMainStory(context.Background(), "Нощта бе мрачна.", t.TempDir()); err != nil {
+		t.Fatal(err)
+	}
+	// Anything else in the text would be read aloud.
+	if len(tts.calls) != 1 || tts.calls[0] != "Нощта бе мрачна." || tts.styles[0] != cinematicStyle {
+		t.Fatalf("texts = %q, styles = %q; want the bare story and the style", tts.calls, tts.styles)
+	}
+}
+
 func TestNarratorUsesConfiguredChunkWords(t *testing.T) {
 	t.Parallel()
 
@@ -1080,6 +1095,8 @@ func (fakePromptRenderer) RenderPrompt(name string, data any) (string, error) {
 		return "short title prompt", nil
 	case coverPromptTemplate, storyPagePromptTemplate, galleryPagePromptTemplate, backCoverPromptTemplate:
 		return "image prompt", nil
+	case characterSheetTemplate, letteringCheckTemplate, letteringFixTemplate:
+		return "helper image prompt", nil
 	case blurbSystemTemplate, introSystemTemplate, conclusionSystemTemplate:
 		return "teaser prompt", nil
 	default:
@@ -1194,8 +1211,8 @@ type fakeImageProvider struct{ t *testing.T }
 
 func (f fakeImageProvider) Name() string       { return "fake-image" }
 func (f fakeImageProvider) IsAvailable() error { return nil }
-func (f fakeImageProvider) GenerateImage(_ context.Context, _ string, outputFile string) error {
-	if err := os.WriteFile(outputFile, []byte("png"), 0o644); err != nil {
+func (f fakeImageProvider) GenerateImage(_ context.Context, req provider.ImageRequest) error {
+	if err := os.WriteFile(req.OutputFile, []byte("png"), 0o644); err != nil {
 		f.t.Fatal(err)
 	}
 	return nil
@@ -1216,9 +1233,9 @@ type capturingImageProvider struct {
 
 func (p *capturingImageProvider) Name() string       { return "capturing-image" }
 func (p *capturingImageProvider) IsAvailable() error { return nil }
-func (p *capturingImageProvider) GenerateImage(_ context.Context, prompt, outputFile string) error {
-	p.lastPrompt = prompt
-	if err := os.WriteFile(outputFile, []byte("png"), 0o644); err != nil {
+func (p *capturingImageProvider) GenerateImage(_ context.Context, req provider.ImageRequest) error {
+	p.lastPrompt = req.Prompt
+	if err := os.WriteFile(req.OutputFile, []byte("png"), 0o644); err != nil {
 		p.t.Fatal(err)
 	}
 	return nil
@@ -1231,12 +1248,9 @@ type refTrackingImageProvider struct {
 
 func (p *refTrackingImageProvider) Name() string       { return "ref-tracking-image" }
 func (p *refTrackingImageProvider) IsAvailable() error { return nil }
-func (p *refTrackingImageProvider) GenerateImage(ctx context.Context, prompt, outputFile string) error {
-	return p.GenerateImageWithReferences(ctx, prompt, outputFile, nil)
-}
-func (p *refTrackingImageProvider) GenerateImageWithReferences(_ context.Context, _ string, outputFile string, refs [][]byte) error {
-	p.referenceCounts = append(p.referenceCounts, len(refs))
-	if err := os.WriteFile(outputFile, []byte("png"), 0o644); err != nil {
+func (p *refTrackingImageProvider) GenerateImage(_ context.Context, req provider.ImageRequest) error {
+	p.referenceCounts = append(p.referenceCounts, len(req.References))
+	if err := os.WriteFile(req.OutputFile, []byte("png"), 0o644); err != nil {
 		p.t.Fatal(err)
 	}
 	return nil
@@ -1246,7 +1260,7 @@ type failingImageProvider struct{}
 
 func (failingImageProvider) Name() string       { return "failing-image" }
 func (failingImageProvider) IsAvailable() error { return nil }
-func (failingImageProvider) GenerateImage(_ context.Context, _ string, _ string) error {
+func (failingImageProvider) GenerateImage(context.Context, provider.ImageRequest) error {
 	return errors.New("image render failed")
 }
 
@@ -1254,19 +1268,21 @@ type fakeTTSProvider struct{}
 
 func (fakeTTSProvider) Name() string       { return "fake-tts" }
 func (fakeTTSProvider) IsAvailable() error { return nil }
-func (fakeTTSProvider) GenerateAudio(_ context.Context, _ string, outputFile string) error {
-	return os.WriteFile(outputFile, []byte("mp3"), 0o644)
+func (fakeTTSProvider) GenerateAudio(_ context.Context, req provider.SpeechRequest) error {
+	return os.WriteFile(req.OutputFile, []byte("mp3"), 0o644)
 }
 
 type recordingTTSProvider struct {
-	calls []string
+	calls  []string
+	styles []string
 }
 
 func (p *recordingTTSProvider) Name() string       { return "recording-tts" }
 func (p *recordingTTSProvider) IsAvailable() error { return nil }
-func (p *recordingTTSProvider) GenerateAudio(_ context.Context, text, outputFile string) error {
-	p.calls = append(p.calls, text)
-	return os.WriteFile(outputFile, []byte("mp3"), 0o644)
+func (p *recordingTTSProvider) GenerateAudio(_ context.Context, req provider.SpeechRequest) error {
+	p.calls = append(p.calls, req.Text)
+	p.styles = append(p.styles, req.Style)
+	return os.WriteFile(req.OutputFile, []byte("mp3"), 0o644)
 }
 
 func boolPtr(v bool) *bool {

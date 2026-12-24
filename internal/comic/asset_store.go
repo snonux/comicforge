@@ -25,6 +25,8 @@ type AssetStore interface {
 	PrepareOutputDirs(outputRoot, slug string) (assetsDir string, err error)
 	EnsureAssetsDir(outputRoot, slug string) (assetsDir string, err error)
 	ClaimComicIdentity(outputRoot, slug, identity string) error
+	SaveStoryBundle(outputRoot, slug string, bundle StoryBundle) error
+	LoadStoryBundle(outputRoot, slug string) (StoryBundle, error)
 	SaveStoryText(text, titleSlug, dir string) error
 	SaveVocabularyFile(storyText string, entries []vocab.WordEntry, titleSlug, dir string) error
 	SaveThemeFile(theme, titleSlug, dir string) error
@@ -110,9 +112,13 @@ func (s *FSAssetStore) SaveThemeFile(theme, titleSlug, dir string) error {
 	return nil
 }
 
+func ttsPlaceholderPath(titleSlug, dir string) string {
+	return filepath.Join(dir, titleSlug+"_tts_todo.txt")
+}
+
 // SaveTTSPlaceholder writes the fallback TTS todo artifact.
 func (s *FSAssetStore) SaveTTSPlaceholder(titleSlug, dir string) error {
-	path := filepath.Join(dir, titleSlug+"_tts_todo.txt")
+	path := ttsPlaceholderPath(titleSlug, dir)
 	if err := os.WriteFile(path, []byte(ttsTodoContent), 0o644); err != nil {
 		return fmt.Errorf("failed to write TTS placeholder: %w", err)
 	}

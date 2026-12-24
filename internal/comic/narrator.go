@@ -38,15 +38,8 @@ type Narrator struct {
 }
 
 const (
-	cinematicInstruction = `You are a dramatic cinematic narrator performing the provided story.
-Respect the story's language exactly. Do not translate it and do not drift into another language or accent family.
-Deliver this as a professional movie trailer narrator would: deep, resonant, and commanding.
-Use long dramatic pauses before key moments. Build tension with slower, deliberate pacing,
-then accelerate through action. Drop your voice low and gravelly for mysterious or serious
-passages; let warmth and energy rise for joyful or triumphant ones. Breathe life into every
-sentence — this should sound like an epic film, not a reading exercise.
-
-`
+	// cinematicStyle is short on purpose: long directions make the voice drift.
+	cinematicStyle = "professional movie trailer narrator: deep, resonant and commanding, slow and deliberate, with pauses before key moments"
 
 	introSystemTemplate      = "narrator_intro_system.md"
 	conclusionSystemTemplate = "narrator_conclusion_system.md"
@@ -140,7 +133,7 @@ func (n *Narrator) narrateMainStory(ctx context.Context, storyText, tmpDir strin
 	for i, chunk := range chunks {
 		path := filepath.Join(tmpDir, fmt.Sprintf("chunk_%03d.mp3", i+1))
 		fmt.Printf("    Narrating chunk %d/%d...\n", i+1, len(chunks))
-		if err := n.narrateChunkWith(ctx, n.mainProvider, cinematicInstruction+chunk, path); err != nil {
+		if err := n.narrateChunkWith(ctx, n.mainProvider, chunk, path); err != nil {
 			return nil, fmt.Errorf("narrate chunk %d: %w", i+1, err)
 		}
 		paths = append(paths, path)
@@ -154,7 +147,7 @@ func (n *Narrator) narrateIntro(ctx context.Context, storyText, tmpDir string) (
 		return "", false
 	}
 	introRaw := filepath.Join(tmpDir, "intro_narration.mp3")
-	if err := n.narrateChunkWith(ctx, n.conclusionProvider, cinematicInstruction+intro, introRaw); err != nil {
+	if err := n.narrateChunkWith(ctx, n.conclusionProvider, intro, introRaw); err != nil {
 		fmt.Printf("    Warning: intro narration failed: %v\n", err)
 		return "", false
 	}
@@ -181,7 +174,7 @@ func (n *Narrator) narrateConclusion(ctx context.Context, storyText, tmpDir stri
 	var paths []string
 	for i, chunk := range chunks {
 		path := filepath.Join(tmpDir, fmt.Sprintf("conclusion_%03d.mp3", i+1))
-		if err := n.narrateChunkWith(ctx, n.conclusionProvider, cinematicInstruction+chunk, path); err != nil {
+		if err := n.narrateChunkWith(ctx, n.conclusionProvider, chunk, path); err != nil {
 			fmt.Printf("    Warning: conclusion narration failed: %v\n", err)
 			return "", false
 		}
@@ -239,10 +232,10 @@ func (n *Narrator) buildTeaser(ctx context.Context, templateName, storyText stri
 	return teaser
 }
 
-func (n *Narrator) narrateChunkWith(ctx context.Context, provider provider.TTSProvider, text, outputFile string) error {
+func (n *Narrator) narrateChunkWith(ctx context.Context, tts provider.TTSProvider, text, outputFile string) error {
 	callCtx, cancel := withTimeout(ctx, narratorTimeout)
 	defer cancel()
-	return provider.GenerateAudio(callCtx, text, outputFile)
+	return tts.GenerateAudio(callCtx, provider.SpeechRequest{Text: text, Style: cinematicStyle, OutputFile: outputFile})
 }
 
 func splitIntoNarrationChunks(text string, targetWords int) []string {

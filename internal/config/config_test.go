@@ -217,6 +217,26 @@ func TestLoadPrefersComicForgeGoogleAPIKeyEnv(t *testing.T) {
 	}
 }
 
+func TestLoadOpenRouterKeyAndImageSize(t *testing.T) {
+	t.Setenv("OPENROUTER_API_KEY", "fallback-key")
+	t.Setenv("COMICFORGE_COMIC_IMAGE_SIZE", "4k")
+	cfg, err := Load("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.OpenRouterAPIKey() != "fallback-key" || cfg.ImageSize() != "4K" {
+		t.Fatalf("key = %q, size = %q; want fallback key and normalized size", cfg.OpenRouterAPIKey(), cfg.ImageSize())
+	}
+	t.Setenv("COMICFORGE_API_OPENROUTER_API_KEY", "own-key")
+	if cfg, err = Load(""); err != nil || cfg.OpenRouterAPIKey() != "own-key" {
+		t.Fatalf("key = %q, %v; want the COMICFORGE_ variable to win", cfg.OpenRouterAPIKey(), err)
+	}
+	t.Setenv("COMICFORGE_COMIC_IMAGE_SIZE", "huge")
+	if _, err = Load(""); err == nil {
+		t.Fatal("expected an error for an unknown image size")
+	}
+}
+
 func TestRenderPrompt(t *testing.T) {
 	tmpDir := t.TempDir()
 	cfg := DefaultConfig()
@@ -332,6 +352,8 @@ func TestEmbeddedPromptTemplatesRender(t *testing.T) {
 		"GalleryNum":              1,
 		"TotalGalleryPages":       5,
 		"DINA4PDF":                false,
+		"SourceText":              "Мира намира фара.",
+		"Issues":                  []struct{ Seen, Expected string }{{"фра", "фар"}, {"ъгкл", ""}},
 	}
 
 	for _, name := range []string{
@@ -352,6 +374,9 @@ func TestEmbeddedPromptTemplatesRender(t *testing.T) {
 		"rendering_requirement_end.md",
 		"manual_prompt.md",
 		"manual_title_prompt.md",
+		"character_sheet_prompt.md",
+		"lettering_check_prompt.md",
+		"lettering_fix_prompt.md",
 	} {
 		t.Run(name, func(t *testing.T) {
 			got, err := cfg.RenderPrompt(name, data)

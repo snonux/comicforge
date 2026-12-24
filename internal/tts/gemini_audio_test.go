@@ -16,6 +16,7 @@ import (
 	"google.golang.org/genai"
 
 	"git.buetow.org/comicforge/internal/ffmpegutil"
+	"git.buetow.org/comicforge/internal/provider"
 )
 
 // TestMain also lets the test executable act as a controlled ffmpeg process.
@@ -54,7 +55,7 @@ func TestGenerateAudioCancellationAfterAPIResponse(t *testing.T) {
 			defer cancel()
 			stubAudioResponse(t, func() { cancel() }, mimeType)
 			dir := t.TempDir()
-			err := (&GeminiProvider{model: DefaultModel}).GenerateAudio(ctx, "hello", filepath.Join(dir, "out.mp3"))
+			err := (&GeminiProvider{model: DefaultModel}).GenerateAudio(ctx, provider.SpeechRequest{Text: "hello", OutputFile: filepath.Join(dir, "out.mp3")})
 			if !errors.Is(err, context.Canceled) {
 				t.Fatalf("GenerateAudio() error = %v, want context.Canceled", err)
 			}
@@ -81,7 +82,7 @@ func TestGenerateAudioCancelsRunningPCMConversion(t *testing.T) {
 			out := filepath.Join(dir, "out.mp3")
 			done := make(chan error, 1)
 			go func() {
-				done <- (&GeminiProvider{model: DefaultModel}).GenerateAudio(ctx, "hello", out)
+				done <- (&GeminiProvider{model: DefaultModel}).GenerateAudio(ctx, provider.SpeechRequest{Text: "hello", OutputFile: out})
 			}()
 
 			args := waitForPCMProcess(t, started, done)
@@ -111,11 +112,28 @@ func TestGenerateAudioCancelsRunningPCMConversion(t *testing.T) {
 func TestEncodePCMToMP3ConversionFailureCleansTemporaryPCM(t *testing.T) {
 	stubPCMProcess(t, "fail")
 	dir := t.TempDir()
-	err := encodePCMToMP3(context.Background(), []byte{0, 0}, "", filepath.Join(dir, "out.mp3"))
+	err := encodeToMP3(context.Background(), []byte{0, 0}, rawPCMInput(""), filepath.Join(dir, "out.mp3"))
 	if err == nil || !strings.Contains(err.Error(), "controlled encoder failure") {
-		t.Fatalf("encodePCMToMP3() error = %v, want subprocess diagnostic", err)
+		t.Fatalf("encodeToMP3() error = %v, want subprocess diagnostic", err)
 	}
 	assertNoAudioFiles(t, dir)
+}
+
+func TestWriteAudioFileLetsWAVDescribeItself(t *testing.T) {
+	started := stubPCMProcess(t, "fail")
+	out := filepath.Join(t.TempDir(), "out.mp3")
+	if err := writeAudioFile(context.Background(), []byte("RIFF"), "audio/wav", out); err == nil {
+		t.Fatal("expected the controlled encoder failure")
+	}
+	raw, err := os.ReadFile(started)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Raw-sample arguments would play the WAV header as noise and could force a wrong
+	// sample rate.
+	if strings.Contains(string(raw), "s16le") || !strings.Contains(string(raw), `"-i"`) {
+		t.Fatalf("ffmpeg arguments = %s, want no raw PCM format", raw)
+	}
 }
 
 func TestWriteAudioFileMP3AndErrors(t *testing.T) {
@@ -177,9 +195,9 @@ func TestEncodePCMToMP3ExpiredDeadline(t *testing.T) {
 	ctx, cancel := context.WithDeadline(context.Background(), time.Now().Add(-time.Second))
 	defer cancel()
 	dir := t.TempDir()
-	err := encodePCMToMP3(ctx, []byte{0, 0}, "", filepath.Join(dir, "out.mp3"))
+	err := encodeToMP3(ctx, []byte{0, 0}, rawPCMInput(""), filepath.Join(dir, "out.mp3"))
 	if !errors.Is(err, context.DeadlineExceeded) {
-		t.Fatalf("encodePCMToMP3() error = %v, want context.DeadlineExceeded", err)
+		t.Fatalf("encodeToMP3() error = %v, want context.DeadlineExceeded", err)
 	}
 	assertNoAudioFiles(t, dir)
 }

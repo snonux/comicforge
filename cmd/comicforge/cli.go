@@ -22,35 +22,10 @@ type commandDeps struct {
 	loadConfig       func(string) (*config.Config, error)
 	newTextProvider  func(*config.Config) (provider.TextProvider, error)
 	newImageProvider func(*config.Config) (provider.ImageProvider, error)
-	newTTSProvider   func(*config.Config, string) (provider.TTSProvider, error)
-	newRunner        func(*comic.RunnerConfig) comic.StoryRunner
-}
-
-type cliFlags struct {
-	vocab            string
-	prompt           string
-	configPath       string
-	promptsDir       string
-	outputDir        string
-	style            string
-	theme            string
-	slug             string
-	narratorVoice    string
-	textModel        string
-	imageModel       string
-	imageTextModel   string
-	ttsModel         string
-	textProvider     string
-	imageProvider    string
-	ttsProvider      string
-	narrateEnabled   bool
-	ultraRealistic   bool
-	noUltraRealistic bool
-	version          bool
-	pageFormat       string
-	aspectRatio      string
-	pdfJPEGQuality   int
-	pdfPresentation  string
+	// newVisionProvider may be nil, which disables the lettering check.
+	newVisionProvider func(*config.Config) (provider.VisionProvider, error)
+	newTTSProvider    func(*config.Config, string) (provider.TTSProvider, error)
+	newRunner         func(*comic.RunnerConfig) comic.StoryRunner
 }
 
 func defaultCommandDeps() commandDeps {
@@ -62,6 +37,7 @@ func defaultCommandDeps() commandDeps {
 		newImageProvider: func(cfg *config.Config) (provider.ImageProvider, error) {
 			return buildImageProvider(cfg)
 		},
+		newVisionProvider: buildVisionProvider,
 		newTTSProvider: func(cfg *config.Config, voice string) (provider.TTSProvider, error) {
 			return buildTTSProvider(cfg, voice)
 		},
@@ -90,125 +66,87 @@ func newRootCommandWithDeps(deps commandDeps) *cobra.Command {
 		Short:         "ComicForge generates and manages comic output",
 		SilenceUsage:  true,
 		SilenceErrors: true,
-		RunE: func(cmd *cobra.Command, args []string) error {
+		RunE: func(cmd *cobra.Command, _ []string) error {
 			if flags.version {
 				_, _ = fmt.Fprintln(cmd.OutOrStdout(), version.Version)
 				return nil
 			}
-			if err := validateUltraRealisticFlags(flags); err != nil {
+			if err := validateFlags(cmd, flags); err != nil {
 				return err
-			}
-			if err := validatePageFormatFlag(cmd, flags); err != nil {
-				return err
-			}
-			if err := validatePDFCLIOnlyFlags(cmd, flags); err != nil {
-				return err
-			}
-			if cmd.Flags().Changed("prompt") && strings.TrimSpace(flags.prompt) == "" {
-				return fmt.Errorf("--prompt is required when set")
-			}
-			if strings.TrimSpace(flags.prompt) != "" && strings.TrimSpace(flags.vocab) != "" {
-				return fmt.Errorf("only one of --prompt and --vocab may be set")
 			}
 			if strings.TrimSpace(flags.prompt) != "" {
 				return runPromptCommand(cmd.Context(), cmd, deps, flags)
 			}
-			if strings.TrimSpace(flags.vocab) == "" {
-				return fmt.Errorf("--vocab is required unless --prompt is set")
-			}
 			return runCommand(cmd.Context(), cmd, deps, flags)
 		},
 	}
-
-	cmd.Flags().BoolVarP(&flags.version, "version", "v", false, "print version information")
-	cmd.Flags().StringVar(&flags.vocab, "vocab", "", "path to the vocabulary input file")
-	cmd.Flags().StringVar(&flags.prompt, "prompt", "", "manual prompt for generating a single image")
-	cmd.Flags().StringVar(&flags.configPath, "config", "", "config file (default: search ~/.config/comicforge, $HOME, and .)")
-	cmd.Flags().StringVar(&flags.promptsDir, "prompts-dir", "", "directory containing prompt templates")
-	cmd.Flags().StringVar(&flags.outputDir, "output", ".", "root output directory for generated comic data")
-	cmd.Flags().StringVar(&flags.style, "style", "", "comic art style override for story and prompt mode")
-	cmd.Flags().StringVar(&flags.theme, "theme", "", "story theme override; used as prompt context in manual prompt mode")
-	cmd.Flags().BoolVar(&flags.ultraRealistic, "ultra-realistic", false, "force photorealistic rendering")
-	cmd.Flags().BoolVar(&flags.noUltraRealistic, "no-ultra-realistic", false, "disable photorealistic rendering")
-	cmd.Flags().BoolVar(&flags.narrateEnabled, "narrate", false, "generate narration after the comic")
-	cmd.Flags().StringVar(&flags.narratorVoice, "narrator-voice", "", "Gemini voice for narration")
-	cmd.Flags().StringVar(&flags.slug, "slug", "", "force the output slug for generated assets")
-	cmd.Flags().StringVar(&flags.textProvider, "text-provider", provider.Gemini, "text provider to use")
-	cmd.Flags().StringVar(&flags.imageProvider, "image-provider", provider.Gemini, "image provider to use")
-	cmd.Flags().StringVar(&flags.ttsProvider, "tts-provider", provider.Gemini, "text-to-speech provider to use")
-	cmd.Flags().StringVar(&flags.textModel, "text-model", "", "text model override")
-	cmd.Flags().StringVar(&flags.imageModel, "image-model", "", "image model override")
-	cmd.Flags().StringVar(&flags.imageTextModel, "image-text-model", "", "image text model override")
-	cmd.Flags().StringVar(&flags.ttsModel, "tts-model", "", "text-to-speech model override")
-	cmd.Flags().StringVar(&flags.pageFormat, "page-format", "", "page shape preset: screen (16:9) or comic (2:3); ignored if --aspect-ratio is set")
-	cmd.Flags().StringVar(&flags.aspectRatio, "aspect-ratio", "", "override Gemini image aspect ratio (e.g. 16:9, 2:3, 3:4); wins over --page-format and config")
-	cmd.Flags().IntVar(&flags.pdfJPEGQuality, "pdf-jpeg-quality", 0, "if 1–100, JPEG-compress the assembled PDF for smaller files; 0 keeps default encoding")
-	cmd.Flags().StringVar(&flags.pdfPresentation, "pdf-presentation", "", "PDF framing: none, print (matte + ISO A4 pages), or book (aged, tilt, shadow, thick edge + ISO A4 pages)")
-
+	registerFlags(cmd, &flags)
 	return cmd
 }
 
+// runCommand generates a full comic, or finishes an interrupted one with --resume.
 func runCommand(ctx context.Context, cmd *cobra.Command, deps commandDeps, flags cliFlags) error {
-	if ctx == nil {
-		ctx = context.Background()
-	}
-
-	cfg, err := deps.loadConfig(flags.configPath)
+	cfg, runnerCfg, err := prepareRun(cmd, deps, flags)
 	if err != nil {
 		return err
 	}
-
-	applyConfigOverrides(cmd, cfg, flags)
-	applyOutputFlags(cmd, cfg, flags)
+	if cfg.Comic.LetteringCheck && deps.newVisionProvider != nil {
+		runnerCfg.VisionProvider, err = deps.newVisionProvider(cfg)
+		if err != nil {
+			return fmt.Errorf("build vision provider: %w", err)
+		}
+	}
 	voice := resolveNarratorVoice(flags, cfg)
-
-	textProvider, err := deps.newTextProvider(cfg)
-	if err != nil {
-		return fmt.Errorf("build text provider: %w", err)
-	}
-	imageProvider, err := deps.newImageProvider(cfg)
-	if err != nil {
-		return fmt.Errorf("build image provider: %w", err)
-	}
-	var mainTTSProvider provider.TTSProvider
+	runnerCfg.NarratorVoice = voice
+	runnerCfg.NarrateEnabled = flags.narrateEnabled
 	if flags.narrateEnabled {
-		mainTTSProvider, err = deps.newTTSProvider(cfg, voice)
+		runnerCfg.MainTTSProvider, err = deps.newTTSProvider(cfg, voice)
 		if err != nil {
 			return fmt.Errorf("build TTS provider: %w", err)
 		}
+		runnerCfg.ConclusionTTSProvider = runnerCfg.MainTTSProvider
 	}
 
-	runnerCfg := buildRunnerConfig(cfg, flags, textProvider, imageProvider)
-	runnerCfg.MainTTSProvider = mainTTSProvider
-	runnerCfg.ConclusionTTSProvider = mainTTSProvider
-	runnerCfg.NarratorVoice = voice
-	runnerCfg.NarrateEnabled = flags.narrateEnabled
-
-	return deps.newRunner(runnerCfg).Run(ctx, flags.vocab)
+	runner := deps.newRunner(runnerCfg)
+	if flags.resume {
+		return runner.Resume(contextOrBackground(ctx))
+	}
+	return runner.Run(contextOrBackground(ctx), flags.vocab)
 }
 
 func runPromptCommand(ctx context.Context, cmd *cobra.Command, deps commandDeps, flags cliFlags) error {
-	if ctx == nil {
-		ctx = context.Background()
-	}
-
-	cfg, err := deps.loadConfig(flags.configPath)
+	_, runnerCfg, err := prepareRun(cmd, deps, flags)
 	if err != nil {
 		return err
 	}
+	return deps.newRunner(runnerCfg).RunPrompt(contextOrBackground(ctx), flags.prompt)
+}
 
+// prepareRun loads the configuration, applies the flags, and builds what every mode needs.
+func prepareRun(cmd *cobra.Command, deps commandDeps, flags cliFlags) (*config.Config, *comic.RunnerConfig, error) {
+	cfg, err := deps.loadConfig(flags.configPath)
+	if err != nil {
+		return nil, nil, err
+	}
 	applyConfigOverrides(cmd, cfg, flags)
 	applyOutputFlags(cmd, cfg, flags)
+
 	textProvider, err := deps.newTextProvider(cfg)
 	if err != nil {
-		return fmt.Errorf("build text provider: %w", err)
+		return nil, nil, fmt.Errorf("build text provider: %w", err)
 	}
 	imageProvider, err := deps.newImageProvider(cfg)
 	if err != nil {
-		return fmt.Errorf("build image provider: %w", err)
+		return nil, nil, fmt.Errorf("build image provider: %w", err)
 	}
+	return cfg, buildRunnerConfig(cfg, flags, textProvider, imageProvider), nil
+}
 
-	return deps.newRunner(buildRunnerConfig(cfg, flags, textProvider, imageProvider)).RunPrompt(ctx, flags.prompt)
+func contextOrBackground(ctx context.Context) context.Context {
+	if ctx == nil {
+		return context.Background()
+	}
+	return ctx
 }
 
 // buildRunnerConfig maps shared config and CLI flags into a RunnerConfig.
@@ -218,123 +156,34 @@ func buildRunnerConfig(cfg *config.Config, flags cliFlags, textProvider provider
 		cfg = &config.Config{}
 	}
 	return &comic.RunnerConfig{
-		TextProvider:    textProvider,
-		ImageProvider:   imageProvider,
-		Prompts:         cfg,
-		OutputDir:       flags.outputDir,
-		Style:           flags.style,
-		Styles:          cfg.Styles,
-		Theme:           flags.theme,
-		Genres:          append([]string(nil), cfg.Story.Genres...),
-		Language:        cfg.Language.Story,
-		Script:          cfg.Language.Script,
-		Slug:            flags.slug,
-		UltraRealistic:  resolveUltraRealistic(flags),
-		RealisticWeight: cfg.Story.RealisticWeight,
-		AspectRatio:     cfg.Comic.AspectRatio,
-		PromptMaxChars:  cfg.Comic.PromptMaxChars,
-		PageMaxRetries:  cfg.Comic.PageMaxRetries,
-		PageRetryBase:   time.Duration(cfg.Comic.PageRetryBaseSeconds) * time.Second,
-		ChunkWords:      cfg.Narration.ChunkWords,
-		StoryPages:      cfg.Comic.StoryPages,
-		GalleryPages:    cfg.Comic.GalleryPages,
-		PanelsPerPage:   cfg.Comic.PanelsPerPage,
+		TextProvider:     textProvider,
+		ImageProvider:    imageProvider,
+		Prompts:          cfg,
+		OutputDir:        flags.outputDir,
+		Style:            flags.style,
+		Styles:           cfg.Styles,
+		Theme:            flags.theme,
+		Genres:           append([]string(nil), cfg.Story.Genres...),
+		Language:         cfg.Language.Story,
+		Script:           cfg.Language.Script,
+		Slug:             flags.slug,
+		UltraRealistic:   resolveUltraRealistic(flags),
+		RealisticWeight:  cfg.Story.RealisticWeight,
+		AspectRatio:      cfg.Comic.AspectRatio,
+		PromptMaxChars:   cfg.Comic.PromptMaxChars,
+		PageMaxRetries:   cfg.Comic.PageMaxRetries,
+		PageRetryBase:    time.Duration(cfg.Comic.PageRetryBaseSeconds) * time.Second,
+		ChunkWords:       cfg.Narration.ChunkWords,
+		StoryPages:       cfg.Comic.StoryPages,
+		GalleryPages:     cfg.Comic.GalleryPages,
+		PanelsPerPage:    cfg.Comic.PanelsPerPage,
+		CharacterSheet:   cfg.Comic.CharacterSheet,
+		LetteringRetries: cfg.Comic.LetteringRetries,
 		PDF: comic.PDFAssembleOptions{
 			Density:      cfg.PDF.Density,
 			JPEGQuality:  cfg.PDF.JPEGQuality,
 			Presentation: cfg.PDF.Presentation,
 		},
-	}
-}
-
-func validateUltraRealisticFlags(flags cliFlags) error {
-	if flags.noUltraRealistic && flags.ultraRealistic {
-		return fmt.Errorf("only one of --ultra-realistic and --no-ultra-realistic may be set")
-	}
-	return nil
-}
-
-func validatePageFormatFlag(cmd *cobra.Command, flags cliFlags) error {
-	if !cmd.Flags().Changed("page-format") {
-		return nil
-	}
-	switch strings.ToLower(strings.TrimSpace(flags.pageFormat)) {
-	case "screen", "comic":
-		return nil
-	default:
-		return fmt.Errorf("--page-format must be screen or comic")
-	}
-}
-
-func validatePDFCLIOnlyFlags(cmd *cobra.Command, flags cliFlags) error {
-	if cmd.Flags().Changed("pdf-presentation") && strings.TrimSpace(flags.pdfPresentation) != "" {
-		switch strings.ToLower(strings.TrimSpace(flags.pdfPresentation)) {
-		case "none", "print", "book":
-		default:
-			return fmt.Errorf("--pdf-presentation must be none, print, or book")
-		}
-	}
-	if cmd.Flags().Changed("pdf-jpeg-quality") {
-		if flags.pdfJPEGQuality < 0 || flags.pdfJPEGQuality > 100 {
-			return fmt.Errorf("--pdf-jpeg-quality must be between 0 and 100")
-		}
-	}
-	return nil
-}
-
-func applyOutputFlags(cmd *cobra.Command, cfg *config.Config, flags cliFlags) {
-	if cfg == nil {
-		return
-	}
-	if cmd.Flags().Changed("pdf-jpeg-quality") {
-		cfg.PDF.JPEGQuality = flags.pdfJPEGQuality
-	}
-	if cmd.Flags().Changed("pdf-presentation") && strings.TrimSpace(flags.pdfPresentation) != "" {
-		cfg.PDF.Presentation = strings.ToLower(strings.TrimSpace(flags.pdfPresentation))
-	}
-
-	// Print/book PDF: ISO A4 portrait pages — force Gemini 3:4 (closest ratio to 210×297 mm) unless --aspect-ratio is set.
-	if cmd.Flags().Changed("aspect-ratio") && strings.TrimSpace(flags.aspectRatio) != "" {
-		cfg.Comic.AspectRatio = strings.TrimSpace(flags.aspectRatio)
-	} else if comic.IsDINA4ClassPDFPresentation(cfg.PDF.Presentation) {
-		cfg.Comic.AspectRatio = comic.BookPageAspectRatio
-	} else if cmd.Flags().Changed("page-format") {
-		switch strings.ToLower(strings.TrimSpace(flags.pageFormat)) {
-		case "screen":
-			cfg.Comic.AspectRatio = "16:9"
-		case "comic":
-			cfg.Comic.AspectRatio = "2:3"
-		}
-	}
-}
-
-func applyConfigOverrides(cmd *cobra.Command, cfg *config.Config, flags cliFlags) {
-	if cfg == nil {
-		return
-	}
-	if cmd.Flags().Changed("text-provider") {
-		cfg.Provider.Text = flags.textProvider
-	}
-	if cmd.Flags().Changed("image-provider") {
-		cfg.Provider.Image = flags.imageProvider
-	}
-	if cmd.Flags().Changed("tts-provider") {
-		cfg.Provider.TTS = flags.ttsProvider
-	}
-	if cmd.Flags().Changed("text-model") {
-		cfg.Models.Text = flags.textModel
-	}
-	if cmd.Flags().Changed("image-model") {
-		cfg.Models.Image = flags.imageModel
-	}
-	if cmd.Flags().Changed("image-text-model") {
-		cfg.Models.ImageText = flags.imageTextModel
-	}
-	if cmd.Flags().Changed("tts-model") {
-		cfg.Models.TTS = flags.ttsModel
-	}
-	if cmd.Flags().Changed("prompts-dir") {
-		cfg.PromptsDir = flags.promptsDir
 	}
 }
 
@@ -363,11 +212,20 @@ func buildImageProvider(cfg *config.Config) (provider.ImageProvider, error) {
 		}
 		return nil, err
 	}
-	sharedProvider, ok := p.(provider.ImageProvider)
-	if !ok {
-		return nil, fmt.Errorf("image provider %q does not satisfy the shared provider interface", cfg.Provider.Image)
+	return p, nil
+}
+
+// buildVisionProvider returns the model that proofreads page lettering. Reading images
+// is only implemented for Gemini, which the text pipeline needs anyway.
+func buildVisionProvider(cfg *config.Config) (provider.VisionProvider, error) {
+	p := textprovider.NewGeminiProvider(&textprovider.GeminiConfig{
+		APIKey: cfg.GoogleAPIKey(),
+		Model:  cfg.ImageTextModel(),
+	})
+	if err := p.IsAvailable(); err != nil {
+		return nil, err
 	}
-	return sharedProvider, nil
+	return p, nil
 }
 
 func buildTTSProvider(cfg *config.Config, voice string) (provider.TTSProvider, error) {

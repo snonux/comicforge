@@ -369,6 +369,12 @@ func (s *stubAssetStore) EnsureAssetsDir(string, string) (string, error) {
 
 func (s *stubAssetStore) ClaimComicIdentity(string, string, string) error { return nil }
 
+func (s *stubAssetStore) SaveStoryBundle(string, string, StoryBundle) error { return nil }
+
+func (s *stubAssetStore) LoadStoryBundle(string, string) (StoryBundle, error) {
+	return StoryBundle{}, nil
+}
+
 func (s *stubAssetStore) SaveStoryText(string, string, string) error {
 	return s.storyErr
 }

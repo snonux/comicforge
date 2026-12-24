@@ -77,13 +77,17 @@ type ProviderConfig struct {
 
 // APIConfig stores API keys and related secrets.
 type APIConfig struct {
-	GoogleAPIKey string `mapstructure:"google_api_key" yaml:"google_api_key"`
+	GoogleAPIKey     string `mapstructure:"google_api_key" yaml:"google_api_key"`
+	OpenRouterAPIKey string `mapstructure:"openrouter_api_key" yaml:"openrouter_api_key"`
 }
 
 // ModelConfig stores the model IDs used by each capability.
 type ModelConfig struct {
-	Text      string `mapstructure:"text" yaml:"text"`
-	Image     string `mapstructure:"image" yaml:"image"`
+	Text string `mapstructure:"text" yaml:"text"`
+	// Image is empty by default, which selects the image provider's own default.
+	// A fixed default could only ever fit one provider.
+	Image string `mapstructure:"image" yaml:"image"`
+	// ImageText reads the lettering in generated pages to proofread it.
 	ImageText string `mapstructure:"image_text" yaml:"image_text"`
 	TTS       string `mapstructure:"tts" yaml:"tts"`
 }
@@ -94,6 +98,10 @@ type ComicConfig struct {
 	GalleryPages         int    `mapstructure:"gallery_pages" yaml:"gallery_pages"`
 	PanelsPerPage        int    `mapstructure:"panels_per_page" yaml:"panels_per_page"`
 	AspectRatio          string `mapstructure:"aspect_ratio" yaml:"aspect_ratio"`
+	ImageSize            string `mapstructure:"image_size" yaml:"image_size"`
+	CharacterSheet       bool   `mapstructure:"character_sheet" yaml:"character_sheet"`
+	LetteringCheck       bool   `mapstructure:"lettering_check" yaml:"lettering_check"`
+	LetteringRetries     int    `mapstructure:"lettering_retries" yaml:"lettering_retries"`
 	PromptMaxChars       int    `mapstructure:"prompt_max_chars" yaml:"prompt_max_chars"`
 	PageMaxRetries       int    `mapstructure:"page_max_retries" yaml:"page_max_retries"`
 	PageRetryBaseSeconds int    `mapstructure:"page_retry_base_seconds" yaml:"page_retry_base_seconds"`
@@ -219,20 +227,11 @@ func DefaultConfig() *Config {
 		},
 		API: APIConfig{},
 		Models: ModelConfig{
-			Text:      "gemini-2.5-flash",
-			Image:     "gemini-3.1-flash-image-preview",
-			ImageText: "gemini-2.5-flash",
-			TTS:       "gemini-2.5-flash-preview-tts",
+			Text:      "gemini-3.8-flash",
+			ImageText: "gemini-3.8-flash",
+			TTS:       "gemini-3.8-flash-tts",
 		},
-		Comic: ComicConfig{
-			StoryPages:           5,
-			GalleryPages:         5,
-			PanelsPerPage:        4,
-			AspectRatio:          "16:9",
-			PromptMaxChars:       900,
-			PageMaxRetries:       5,
-			PageRetryBaseSeconds: 15,
-		},
+		Comic: defaultComicConfig(),
 		Language: LanguageConfig{
 			Input:  "Vocabulary",
 			Output: "Story",
@@ -261,6 +260,22 @@ func DefaultConfig() *Config {
 			Presentation: "none",
 		},
 		PromptsDir: DefaultPromptsDir,
+	}
+}
+
+func defaultComicConfig() ComicConfig {
+	return ComicConfig{
+		StoryPages:           5,
+		GalleryPages:         5,
+		PanelsPerPage:        4,
+		AspectRatio:          "16:9",
+		ImageSize:            "2K",
+		CharacterSheet:       true,
+		LetteringCheck:       true,
+		LetteringRetries:     2,
+		PromptMaxChars:       900,
+		PageMaxRetries:       5,
+		PageRetryBaseSeconds: 15,
 	}
 }
 
@@ -330,6 +345,14 @@ func (c *Config) GoogleAPIKey() string {
 	return c.API.GoogleAPIKey
 }
 
+// OpenRouterAPIKey returns the configured OpenRouter API key.
+func (c *Config) OpenRouterAPIKey() string {
+	if c == nil {
+		return ""
+	}
+	return c.API.OpenRouterAPIKey
+}
+
 // TextModel returns the configured text model name.
 func (c *Config) TextModel() string {
 	if c == nil {
@@ -338,7 +361,7 @@ func (c *Config) TextModel() string {
 	return c.Models.Text
 }
 
-// ImageModel returns the configured image model name.
+// ImageModel returns the configured image model name, or "" for the provider's default.
 func (c *Config) ImageModel() string {
 	if c == nil {
 		return ""
@@ -346,7 +369,15 @@ func (c *Config) ImageModel() string {
 	return c.Models.Image
 }
 
-// ImageTextModel returns the configured image-text model name.
+// ImageSize returns the configured image size tier (1K, 2K, or 4K).
+func (c *Config) ImageSize() string {
+	if c == nil {
+		return ""
+	}
+	return c.Comic.ImageSize
+}
+
+// ImageTextModel returns the model that proofreads lettering in generated images.
 func (c *Config) ImageTextModel() string {
 	if c == nil {
 		return ""
@@ -458,6 +489,10 @@ func (c *Config) normalize() {
 		c.PromptsDir = DefaultPromptsDir
 	}
 
+	// The APIs only accept an upper-case K.
+	c.Comic.ImageSize = strings.ToUpper(strings.TrimSpace(c.Comic.ImageSize))
+	c.Comic.LetteringRetries = max(0, c.Comic.LetteringRetries)
+
 	if c.PDF.Density <= 0 {
 		c.PDF.Density = 150
 	}
@@ -490,7 +525,18 @@ func (c *Config) validate(opts loadOptions) error {
 		return fmt.Errorf("unknown pdf.presentation %q (use none, print, or book)", c.PDF.Presentation)
 	}
 
-	return nil
+	return ValidateImageSize(c.Comic.ImageSize)
+}
+
+// ValidateImageSize rejects size tiers that no supported provider understands.
+// An empty size selects the provider's default.
+func ValidateImageSize(size string) error {
+	switch size {
+	case "", "1K", "2K", "4K":
+		return nil
+	default:
+		return fmt.Errorf("unknown image size %q (use 1K, 2K, or 4K)", size)
+	}
 }
 
 func setDefaults(v *viper.Viper, cfg *Config) {
@@ -499,6 +545,7 @@ func setDefaults(v *viper.Viper, cfg *Config) {
 	v.SetDefault("provider.tts", cfg.Provider.TTS)
 
 	v.SetDefault("api.google_api_key", cfg.API.GoogleAPIKey)
+	v.SetDefault("api.openrouter_api_key", cfg.API.OpenRouterAPIKey)
 
 	v.SetDefault("models.text", cfg.Models.Text)
 	v.SetDefault("models.image", cfg.Models.Image)
@@ -509,6 +556,10 @@ func setDefaults(v *viper.Viper, cfg *Config) {
 	v.SetDefault("comic.gallery_pages", cfg.Comic.GalleryPages)
 	v.SetDefault("comic.panels_per_page", cfg.Comic.PanelsPerPage)
 	v.SetDefault("comic.aspect_ratio", cfg.Comic.AspectRatio)
+	v.SetDefault("comic.image_size", cfg.Comic.ImageSize)
+	v.SetDefault("comic.character_sheet", cfg.Comic.CharacterSheet)
+	v.SetDefault("comic.lettering_check", cfg.Comic.LetteringCheck)
+	v.SetDefault("comic.lettering_retries", cfg.Comic.LetteringRetries)
 	v.SetDefault("comic.prompt_max_chars", cfg.Comic.PromptMaxChars)
 	v.SetDefault("comic.page_max_retries", cfg.Comic.PageMaxRetries)
 	v.SetDefault("comic.page_retry_base_seconds", cfg.Comic.PageRetryBaseSeconds)
@@ -541,5 +592,8 @@ func applyEnvFallbacks(cfg *Config) {
 	}
 	if cfg.API.GoogleAPIKey == "" {
 		cfg.API.GoogleAPIKey = os.Getenv("GOOGLE_API_KEY")
+	}
+	if cfg.API.OpenRouterAPIKey == "" {
+		cfg.API.OpenRouterAPIKey = os.Getenv("OPENROUTER_API_KEY")
 	}
 }

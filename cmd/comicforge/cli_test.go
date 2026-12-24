@@ -877,11 +877,17 @@ type recordingRunner struct {
 	prompt     string
 	runs       int
 	promptRuns int
+	resumes    int
 }
 
 func (r *recordingRunner) Run(_ context.Context, batchFile string) error {
 	r.batchFile = batchFile
 	r.runs++
+	return nil
+}
+
+func (r *recordingRunner) Resume(context.Context) error {
+	r.resumes++
 	return nil
 }
 
@@ -900,9 +906,9 @@ func (noopProvider) IsAvailable() error {
 func (noopProvider) GenerateText(context.Context, string) (string, error) {
 	return "noop", nil
 }
-func (noopProvider) GenerateImage(context.Context, string, string) error {
+func (noopProvider) GenerateImage(context.Context, provider.ImageRequest) error {
 	return nil
 }
-func (noopProvider) GenerateAudio(context.Context, string, string) error {
+func (noopProvider) GenerateAudio(context.Context, provider.SpeechRequest) error {
 	return nil
 }

@@ -16,6 +16,7 @@ import (
 type RunnerConfig struct {
 	TextProvider          provider.TextProvider
 	ImageProvider         provider.ImageProvider
+	VisionProvider        provider.VisionProvider
 	MainTTSProvider       provider.TTSProvider
 	ConclusionTTSProvider provider.TTSProvider
 	Prompts               PromptRenderer
@@ -43,6 +44,8 @@ type RunnerConfig struct {
 	StoryPages            int
 	GalleryPages          int
 	PanelsPerPage         int
+	CharacterSheet        bool
+	LetteringRetries      int
 	PDF                   PDFAssembleOptions
 }
 
@@ -77,7 +80,6 @@ func NewRunner(cfg *RunnerConfig) *Runner {
 	if styleMode == "" {
 		styleMode = pickStyleMode(cfg.UltraRealistic, cfg.Styles, cfg.RealisticWeight)
 	}
-	ultra := styleMode == styleModeRealistic
 
 	r.generator = NewGenerator(&GeneratorConfig{
 		TextProvider:  cfg.TextProvider,
@@ -89,28 +91,40 @@ func NewRunner(cfg *RunnerConfig) *Runner {
 		StoryPages:    cfg.StoryPages,
 		PanelsPerPage: cfg.PanelsPerPage,
 	})
-	r.artist = NewArtist(&ArtistConfig{
-		ImageProvider:  cfg.ImageProvider,
-		TextProvider:   cfg.TextProvider,
-		Prompts:        cfg.Prompts,
-		OutputDir:      cfg.OutputDir,
-		Style:          cfg.Style,
-		StyleMode:      styleMode,
-		Styles:         cfg.Styles,
-		Theme:          cfg.Theme,
-		AspectRatio:    cfg.AspectRatio,
-		Language:       cfg.Language,
-		Script:         cfg.Script,
-		UltraRealistic: ultra,
-		PromptMaxChars: cfg.PromptMaxChars,
-		PageMaxRetries: cfg.PageMaxRetries,
-		PageRetryBase:  cfg.PageRetryBase,
-		StoryPages:     cfg.StoryPages,
-		GalleryPages:   cfg.GalleryPages,
-		PanelsPerPage:  cfg.PanelsPerPage,
-		DINA4PDF:       IsDINA4ClassPDFPresentation(cfg.PDF.Presentation),
-	})
-	r.narrator = NewNarrator(&NarratorConfig{
+	r.artist = NewArtist(cfg.artistConfig(styleMode))
+	r.narrator = NewNarrator(cfg.narratorConfig())
+	return r
+}
+
+func (cfg *RunnerConfig) artistConfig(styleMode string) *ArtistConfig {
+	return &ArtistConfig{
+		ImageProvider:    cfg.ImageProvider,
+		TextProvider:     cfg.TextProvider,
+		VisionProvider:   cfg.VisionProvider,
+		CharacterSheet:   cfg.CharacterSheet,
+		LetteringRetries: cfg.LetteringRetries,
+		Prompts:          cfg.Prompts,
+		OutputDir:        cfg.OutputDir,
+		Style:            cfg.Style,
+		StyleMode:        styleMode,
+		Styles:           cfg.Styles,
+		Theme:            cfg.Theme,
+		AspectRatio:      cfg.AspectRatio,
+		Language:         cfg.Language,
+		Script:           cfg.Script,
+		UltraRealistic:   styleMode == styleModeRealistic,
+		PromptMaxChars:   cfg.PromptMaxChars,
+		PageMaxRetries:   cfg.PageMaxRetries,
+		PageRetryBase:    cfg.PageRetryBase,
+		StoryPages:       cfg.StoryPages,
+		GalleryPages:     cfg.GalleryPages,
+		PanelsPerPage:    cfg.PanelsPerPage,
+		DINA4PDF:         IsDINA4ClassPDFPresentation(cfg.PDF.Presentation),
+	}
+}
+
+func (cfg *RunnerConfig) narratorConfig() *NarratorConfig {
+	return &NarratorConfig{
 		TextProvider:       cfg.TextProvider,
 		MainProvider:       cfg.MainTTSProvider,
 		ConclusionProvider: cfg.ConclusionTTSProvider,
@@ -120,40 +134,86 @@ func NewRunner(cfg *RunnerConfig) *Runner {
 		Language:           cfg.Language,
 		Script:             cfg.Script,
 		ChunkWords:         cfg.ChunkWords,
-	})
-	return r
+	}
 }
 
 // Run reads the batch file, generates a story, renders comic pages, and optionally narrates it.
 func (r *Runner) Run(ctx context.Context, batchFile string) error {
-	if r == nil || r.config == nil {
-		return fmt.Errorf("runner config is required")
+	if err := r.checkConfigured(); err != nil {
+		return err
 	}
-	if r.generator == nil || r.artist == nil {
-		return fmt.Errorf("runner providers are not configured")
-	}
-
 	dir := orDefault(r.config.OutputDir, ".")
 	entries, result, err := r.loadBatchAndGenerate(ctx, batchFile)
 	if err != nil {
 		return err
 	}
 	slug := resolveComicSlug(result.Title, r.config.Slug)
-
-	assetsDir, err := r.assetStore.PrepareOutputDirs(dir, slug)
-	if err != nil {
+	if _, err := r.assetStore.PrepareOutputDirs(dir, slug); err != nil {
 		return err
 	}
 	if r.artist.style == "" {
 		r.artist.style = pickStyle(r.artist.styles, r.artist.styleMode)
 	}
+	if err := r.claim(dir, slug, result, entries); err != nil {
+		return err
+	}
+	// Saved before the first paid image, so any later failure can be resumed.
+	if err := r.assetStore.SaveStoryBundle(dir, slug, r.storyBundle(result, entries)); err != nil {
+		return err
+	}
+	if err := r.produce(ctx, dir, slug, result, entries); err != nil {
+		fmt.Fprintf(os.Stderr, "The story and finished pages are saved. Continue with: comicforge --resume --slug %q --output %q\n", slug, dir)
+		return err
+	}
+	return nil
+}
+
+// Resume finishes an interrupted comic from its saved story, drawing only the pages
+// that are missing.
+func (r *Runner) Resume(ctx context.Context) error {
+	if err := r.checkConfigured(); err != nil {
+		return err
+	}
+	slug := strings.TrimSpace(r.config.Slug)
+	if slug == "" {
+		return fmt.Errorf("resuming needs the slug of the interrupted comic")
+	}
+	dir := orDefault(r.config.OutputDir, ".")
+	bundle, err := r.assetStore.LoadStoryBundle(dir, slug)
+	if err != nil {
+		return err
+	}
+	restored := NewRunner(bundle.Settings.restore(*r.config))
+	restored.artist.sleep, restored.artist.validateImage = r.artist.sleep, r.artist.validateImage
+	if err := restored.claim(dir, slug, bundle.Result, bundle.Entries); err != nil {
+		return err
+	}
+	fmt.Printf("Resuming %q (slug: %s)\n", bundle.Result.Title, slug)
+	return restored.produce(ctx, dir, slug, bundle.Result, bundle.Entries)
+}
+
+func (r *Runner) checkConfigured() error {
+	if r == nil || r.config == nil {
+		return fmt.Errorf("runner config is required")
+	}
+	if r.generator == nil || r.artist == nil {
+		return fmt.Errorf("runner providers are not configured")
+	}
+	return nil
+}
+
+// claim reserves the destination, or verifies that it already holds this very comic.
+func (r *Runner) claim(dir, slug string, result GenerateResult, entries []vocab.WordEntry) error {
 	identity, err := r.comicIdentity(result, entries)
 	if err != nil {
 		return err
 	}
-	if err := r.assetStore.ClaimComicIdentity(dir, slug, identity); err != nil {
-		return err
-	}
+	return r.assetStore.ClaimComicIdentity(dir, slug, identity)
+}
+
+// produce writes everything that follows from a finished story.
+func (r *Runner) produce(ctx context.Context, dir, slug string, result GenerateResult, entries []vocab.WordEntry) error {
+	assetsDir := comicAssetsDir(dir, slug)
 	r.artist.outputDir = assetsDir
 	if err := r.persistTextArtifacts(result.StoryText, entries, slug, assetsDir); err != nil {
 		return err
@@ -161,9 +221,8 @@ func (r *Runner) Run(ctx context.Context, batchFile string) error {
 	if err := r.renderPagesAndPDF(ctx, dir, slug, result, entries); err != nil {
 		return err
 	}
-
 	if !r.config.NarrateEnabled {
-		fmt.Println("Narration skipped (enable narration in config to produce audio).")
+		fmt.Println("Narration skipped (enable it with --narrate).")
 		return nil
 	}
 	return r.handleNarration(ctx, result.StoryText, slug, assetsDir)
@@ -351,6 +410,10 @@ func (r *Runner) handleNarration(ctx context.Context, storyText, titleSlug, dir 
 	if err := r.narrator.Narrate(ctx, storyText, mp3Path); err != nil {
 		fmt.Fprintf(os.Stderr, "Warning: narration failed: %v\n", err)
 		return r.assetStore.SaveTTSPlaceholder(titleSlug, dir)
+	}
+	// An earlier run may have left the note that narration is still to be done.
+	if err := os.Remove(ttsPlaceholderPath(titleSlug, dir)); err != nil && !os.IsNotExist(err) {
+		fmt.Fprintf(os.Stderr, "Warning: could not remove the outdated narration note: %v\n", err)
 	}
 	fmt.Printf("Narration saved: %s\n", mp3Path)
 	return nil

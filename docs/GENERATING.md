@@ -2,13 +2,13 @@
 
 [Back to README](../README.md)
 
-Use this workflow when a person or agent wants to generate artwork from this checkout. Run commands from the repository root. Generation calls the configured Gemini APIs; a full comic makes text and image requests, and `--narrate` adds TTS requests.
+Use this workflow when a person or agent wants to generate artwork from this checkout. Run commands from the repository root. Generation calls the configured Gemini or OpenRouter APIs; a full comic makes text and image requests, and `--narrate` adds TTS requests.
 
 ## Prepare the run
 
 1. Build the CLI with `mage build`. Use `./comicforge` from this checkout; `mage install` is optional. Check available flags with `./comicforge --help`.
 2. Use an existing config when one is supplied. Otherwise copy [config.yaml.example](../config.yaml.example) to a new run-specific file as in the example below. Pass `--config` explicitly so a config in the user's home directory cannot silently select different settings. Existing `COMICFORGE_*` environment variables still override YAML values; CLI flags override their corresponding settings.
-3. Use an available Gemini API key from `api.google_api_key`, `COMICFORGE_API_GOOGLE_API_KEY`, or fallback `GOOGLE_API_KEY`. Keep credentials out of generated docs and commits.
+3. Use an available Gemini API key from `api.google_api_key`, `COMICFORGE_API_GOOGLE_API_KEY`, or fallback `GOOGLE_API_KEY`. To draw with another vendor's model, also provide an OpenRouter key and pass `--image-provider openrouter` (see [providers](CONFIGURATION.md#providers)). Keep credentials out of generated docs and commits.
 4. Choose the vocabulary, language, script, style, theme, page counts, output root, and a fresh slug. Use the person's requested values; the example below makes a short English comic.
 5. For PDFs, check that ImageMagick `convert` is on `PATH`. For narration, also check `ffmpeg`. See [installation](INSTALLATION.md) for all dependencies.
 
@@ -40,7 +40,7 @@ COMICFORGE_COMIC_GALLERY_PAGES=1 \
     --page-format comic
 ```
 
-This requests five images: a cover, two story pages, one gallery page, and a back cover. Without page-count overrides, the example config requests five story pages and five gallery pages, plus the two covers (12 images). Page counts are config/environment settings; there are no `--story-pages` or `--gallery-pages` flags.
+This requests six images: a character sheet, a cover, two story pages, one gallery page, and a back cover. Without page-count overrides, the example config requests five story pages and five gallery pages, plus the sheet and the two covers (13 images). Each lettering repair adds one image. Page counts are config/environment settings; there are no `--story-pages` or `--gallery-pages` flags.
 
 For a permanent destination, replace `--output` with the desired root (for example `--output .` writes into this repository's ignored `comics/` directory). Keep the vocabulary and config if the run needs to be reproduced.
 
@@ -53,7 +53,7 @@ To change the result:
 
 ## What the CLI generates
 
-The full-comic pipeline reads the vocabulary, generates and validates a story bundle (story, character bible, title, and panel script), reserves the destination using a generation identity, and saves supporting text. It then renders the cover, story pages, gallery pages, and back cover in order, using reference images for consistency. Finally it copies gallery images, attempts PDF assembly, and optionally narrates the story. Prompt templates come from the configured directory (`./prompts` by default), with embedded templates as a fallback for missing files.
+The full-comic pipeline reads the vocabulary, generates and validates a story bundle (story, character bible, title, and panel script), reserves the destination using a generation identity, and saves supporting text. It then renders a character sheet, the cover, story pages, gallery pages, and back cover in order, using reference images for consistency, and proofreads the lettering. Finally it copies gallery images, attempts PDF assembly, and optionally narrates the story. Prompt templates come from the configured directory (`./prompts` by default), with embedded templates as a fallback for missing files.
 
 For the example above, the output root contains:
 
@@ -61,6 +61,8 @@ For the example above, the output root contains:
 output/comics/
 ├── assets/forest-adventure/
 │   ├── .comicforge-identity
+│   ├── .comicforge-story.json
+│   ├── forest-adventure_character_sheet.png
 │   ├── forest-adventure_story.txt
 │   ├── forest-adventure_comic_vocabulary.txt
 │   ├── forest-adventure_theme.txt
@@ -92,7 +94,16 @@ Inspect generated page images when image viewing is available. Report the final 
 
 Use a fresh slug or output root for a new story. Full-comic runs store `.comicforge-identity` and reject conflicting generations before replacing existing artifacts. Existing assets, PDFs, or gallery copies without an identity also require a fresh destination.
 
-An interrupted run can reuse existing page images only when its complete newly generated story bundle, vocabulary, and artwork settings match the stored identity. The story model is called again on every invocation, so reusing a slug does not guarantee a resume. Explicit `--style` and `--theme` reduce randomness but do not make the story response deterministic. Do not remove the identity to force a resume. Template and provider/model changes are outside the identity check; choose a fresh destination for those changes as well.
+Finish an interrupted or failed run with `--resume`. It reads the story and artwork settings saved in `.comicforge-story.json`, keeps the pages that exist, and draws only the missing ones:
+
+```bash
+./comicforge --resume \
+  --config "$comicforge_run_dir/config.yaml" \
+  --output "$comicforge_run_dir/output" \
+  --slug forest-adventure
+```
+
+Running the original `--vocab` command again is not a resume: it asks for a new story, which the identity check then rejects. Provider, model and image size are not stored, so a resume can switch them. A page whose proofreading was interrupted is kept as it is; delete its PNG before resuming to have it redrawn and checked. Comics made before this feature have no saved story and cannot be resumed.
 
 ## Generate one image from a prompt
 

@@ -16,4 +16,16 @@ Example preview (downscaled JPEG; full-resolution grid is much larger):
 
 ![Stylegrid preview](../assets/stylegrid-all-styles-and-themes-small.jpg)
 
+## Comparing image models
+
+`--models` draws one scene with several image models at the same time, each given as `provider:model`:
+
+```bash
+go run ./cmd/stylegrid --output models.png --aspect-ratio 2:3 \
+  --scene 'Comic page: a cat on a lighthouse says "Здравей!"' \
+  --models gemini:gemini-nano-banana-3,openrouter:openai/gpt-image-2.6-sunburst,openrouter:bytedance-seed/seedream-5-5
+```
+
+The caption of each cell shows the model and how long it took. A model that fails shows its error instead of a picture. The original images are kept in `models-images/`.
+
 See [Style selection](CONFIGURATION.md#style-selection) for how styles are chosen during comic generation.

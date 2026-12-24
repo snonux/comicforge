@@ -52,6 +52,7 @@ graph TB
 
     subgraph External["External Services"]
         GEMINI["Google Gemini API<br/>(Text, Image, TTS)"]
+        OPENROUTER["OpenRouter API<br/>(Images from other vendors)"]
         FS["Local Filesystem<br/>(Output, PDFs, Audio)"]
         IM["ImageMagick convert/montage"]
         FFMPEG["ffmpeg"]
@@ -74,6 +75,7 @@ graph TB
     TTS --> HTP
     TTS --> FF
     HTP --> GEMINI
+    HTP --> OPENROUTER
     COM --> FS
     COM --> IM
     COM --> FFMPEG
@@ -107,13 +109,15 @@ graph LR
         TTR[tts/registry.go]
         TG[text/gemini.go]
         IG[image/gemini.go]
+        IO[image/openrouter.go]
         TTG[tts/gemini.go]
     end
 
     subgraph Pipeline["Comic Pipeline"]
         RUN[runner.go]
         GEN[generator.go]
-        ART[artist.go]
+        ART[artist.go<br/>artist_render.go<br/>lettering.go]
+        BUN[story_bundle.go]
         NAR[narrator.go]
         STORE[asset_store.go]
         PDFA[pdf_assembler.go]
@@ -144,6 +148,8 @@ graph LR
     ART --> STY
     GEN --> TG
     ART --> IG
+    ART --> IO
+    RUN --> BUN
     ART --> TG
     NAR --> TTG
     NAR --> TG
@@ -157,6 +163,8 @@ graph LR
     TTG --> HTP
     TG --> CIR
     IG --> CIR
+    IO --> HTP
+    IO --> CIR
     TTG --> CIR
 ```
 
@@ -190,12 +198,16 @@ sequenceDiagram
     TP-->>Gen: story + bible + title + panelScript
     Gen-->>Run: GenerateResult
 
+    Run->>FS: Save identity and story bundle (for --resume)
     Run->>Art: DrawComicPages(story, bible, title, entries, panelScript)
     loop For each page
         Art->>Art: Render prompt template
-        Art->>IP: GenerateImageWithReferences(prompt, refs)
-        IP-->>Art: image.png
-        Art->>FS: Write page file
+        Art->>IP: GenerateImage(prompt, refs)
+        IP-->>FS: Write page file
+        opt Page has lettering
+            Art->>Art: Proofread with VisionProvider
+            Art->>IP: GenerateImage(edit) if misspelled
+        end
     end
     Art-->>Run: []pagePaths
 
@@ -246,7 +258,7 @@ sequenceDiagram
 
 ## Provider Architecture
 
-ComicForge uses a **registry-based provider system** that abstracts over different AI backends. Currently, only **Google Gemini** is fully implemented; OpenAI is stubbed for future extension.
+ComicForge uses a **registry-based provider system** that abstracts over different AI backends. **Google Gemini** serves text, images and speech. **OpenRouter** serves images from other vendors. The `openai` name is reserved but not implemented.
 
 ```mermaid
 classDiagram
@@ -261,39 +273,53 @@ classDiagram
         <<interface>>
         +Name() string
         +IsAvailable() error
-        +GenerateImage(ctx, prompt, outputFile) error
+        +GenerateImage(ctx, ImageRequest) error
     }
 
-    class AspectRatioImageProvider {
+    class ImageRequest {
+        +Prompt string
+        +OutputFile string
+        +AspectRatio string
+        +References [][]byte
+        +Edit bool
+    }
+
+    class VisionProvider {
         <<interface>>
-        +GenerateImageWithAspectRatio(ctx, prompt, outputFile, aspectRatio) error
+        +Name() string
+        +GenerateTextFromImage(ctx, prompt, image) (string, error)
     }
 
     class TTSProvider {
         <<interface>>
         +Name() string
         +IsAvailable() error
-        +GenerateAudio(ctx, text, outputFile) error
+        +GenerateAudio(ctx, SpeechRequest) error
     }
 
     class GeminiTextProvider {
         +client *genai.Client
         +model string
         +GenerateText(ctx, prompt) (string, error)
+        +GenerateTextFromImage(ctx, prompt, image) (string, error)
     }
 
     class GeminiImageProvider {
         +client *genai.Client
-        +config *GeminiConfig
-        +GenerateImage(ctx, prompt, outputFile) error
-        +GenerateImageWithReferences(ctx, prompt, outputFile, refs) error
+        +config GeminiConfig
+        +GenerateImage(ctx, ImageRequest) error
+    }
+
+    class OpenRouterProvider {
+        +config OpenRouterConfig
+        +GenerateImage(ctx, ImageRequest) error
     }
 
     class GeminiTTSProvider {
         +client *genai.Client
         +model string
         +voice string
-        +GenerateAudio(ctx, text, outputFile) error
+        +GenerateAudio(ctx, SpeechRequest) error
     }
 
     class Registry~T, C~ {
@@ -304,8 +330,9 @@ classDiagram
 
     TextProvider <|.. GeminiTextProvider
     ImageProvider <|.. GeminiImageProvider
-    ImageProvider <|-- AspectRatioImageProvider
-    AspectRatioImageProvider <|.. GeminiImageProvider
+    ImageProvider <|.. OpenRouterProvider
+    ImageProvider ..> ImageRequest
+    VisionProvider <|.. GeminiTextProvider
     TTSProvider <|.. GeminiTTSProvider
     Registry --> TextProvider
     Registry --> ImageProvider
@@ -391,6 +418,7 @@ graph LR
         STORY --> ART[Artist]
         BIBLE --> ART
         PANEL --> ART
+        ART --> SHEET[Character Sheet]
         ART --> COVER[Cover Page]
         ART --> PAGES[Story Pages]
         ART --> GALLERY[Gallery Pages]
@@ -410,20 +438,20 @@ graph LR
 
 ### Reference Image Chaining
 
-To maintain visual consistency across comic pages, the Artist passes previous page images as **reference images** to the image provider:
+To keep characters consistent, `referenceSet` (`references.go`) passes images to every request:
 
 ```mermaid
 graph LR
-    P1[Page 1] -->|ref| P2[Page 2]
-    P2 -->|ref| P3[Page 3]
-    P3 -->|ref| P4[...]
-
-    style P1 fill:#e1f5fe
-    style P2 fill:#e1f5fe
-    style P3 fill:#e1f5fe
+    SHEET[Character sheet] -->|pinned| P[Every later page]
+    COVER[Cover] -->|pinned| P
+    PREV[Previous page] -->|latest| P
 ```
 
-The `appendRef` function keeps only the **first and most recent** reference images to avoid exceeding API limits.
+The sheet and the cover are **pinned**; only the **newest** page is added to them. Providers shrink references before sending them, so 2K pages stay within request limits.
+
+### Resuming
+
+Before the first image, the Runner saves a `StoryBundle` (`.comicforge-story.json`): the story, vocabulary, and the artwork settings, including those picked at random. `Runner.Resume` restores them, checks the comic's identity, and draws the pages whose files are missing. Pages are written to a temporary file and renamed, so an existing page is always complete.
 
 ---
 
@@ -438,6 +466,7 @@ type commandDeps struct {
     loadConfig       func(string) (*config.Config, error)
     newTextProvider  func(*config.Config) (provider.TextProvider, error)
     newImageProvider func(*config.Config) (provider.ImageProvider, error)
+    newVisionProvider func(*config.Config) (provider.VisionProvider, error)
     newTTSProvider   func(*config.Config, string) (provider.TTSProvider, error)
     newRunner        func(*comic.RunnerConfig) comic.StoryRunner
 }
@@ -457,7 +486,11 @@ graph LR
 
 ### Circuit Breaker
 
-The `internal/apicircuit` package provides circuit breaker protection for Gemini **image, text, and TTS** `GenerateContent` calls so repeated provider failures fail fast instead of piling up unbounded work.
+The `internal/apicircuit` package provides circuit breaker protection for all **image, text, and TTS** calls so repeated provider failures fail fast instead of piling up unbounded work.
+
+### Permanent Failures
+
+Providers mark errors that a retry cannot fix (bad key, unknown model, no credit, rejected input) with `provider.Permanent`. The page retry loop stops on those at once and backs off only for the rest.
 
 ### Defensive Defaults
 
@@ -482,6 +515,9 @@ When running with `--output .` and a comic titled "Space Adventure":
 comics/
 ├── assets/
 │   └── space-adventure/
+│       ├── .comicforge-identity
+│       ├── .comicforge-story.json
+│       ├── space-adventure_character_sheet.png
 │       ├── space-adventure_cover.png
 │       ├── space-adventure_page_1.png
 │       ├── space-adventure_page_2.png
@@ -507,7 +543,7 @@ comics/
 | Language | Go 1.25+ (see `go.mod`) |
 | CLI Framework | Cobra |
 | Configuration | Viper |
-| AI Provider SDK | `google.golang.org/genai` |
+| AI Provider SDK | `google.golang.org/genai`; plain HTTP for OpenRouter |
 | PDF Generation | ImageMagick `convert` via injectable `PDFAssembler` (`pdf_assembler.go` / presentation helpers in `pdf.go`) |
 | Audio Processing | `ffmpeg` via injectable `AudioMixer` and `internal/ffmpegutil` |
 | Asset I/O | Injectable `AssetStore` (`FSAssetStore` default) |

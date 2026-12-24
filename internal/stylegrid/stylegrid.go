@@ -1,4 +1,5 @@
-// Package stylegrid builds a single montage image comparing all configured art styles and story themes.
+// Package stylegrid builds a single montage image that compares all configured art
+// styles and story themes, or one scene across several image models.
 package stylegrid
 
 import (
@@ -100,8 +101,10 @@ func defaultMontageOptions(nCells int) MontageOptions {
 
 // GenerateMontage renders each job with img, labels tiles, and runs ImageMagick montage.
 func GenerateMontage(ctx context.Context, img provider.ImageProvider, aspectRatio string, jobs []Job, outPath string, opts MontageOptions) error {
-	arImg, err := validateMontageInputs(img, jobs)
-	if err != nil {
+	if err := validateMontageInputs(jobs); err != nil {
+		return err
+	}
+	if err := img.IsAvailable(); err != nil {
 		return err
 	}
 
@@ -111,58 +114,56 @@ func GenerateMontage(ctx context.Context, img provider.ImageProvider, aspectRati
 	}
 	defer func() { _ = os.RemoveAll(tmpDir) }()
 
-	if err := renderMontageTiles(ctx, arImg, aspectRatio, jobs, tmpDir, opts); err != nil {
+	if err := renderMontageTiles(ctx, img, aspectRatio, jobs, tmpDir, opts); err != nil {
 		return err
 	}
 	return runMontageCommand(ctx, tmpDir, outPath, opts)
 }
 
-func validateMontageInputs(img provider.ImageProvider, jobs []Job) (provider.AspectRatioImageProvider, error) {
+func validateMontageInputs(jobs []Job) error {
 	if len(jobs) == 0 {
-		return nil, fmt.Errorf("no style/theme jobs (empty config lists?)")
+		return fmt.Errorf("nothing to render (empty config lists?)")
 	}
-	if _, err := exec.LookPath("convert"); err != nil {
-		return nil, fmt.Errorf("ImageMagick convert not found: %w", err)
+	for _, tool := range []string{"convert", "montage"} {
+		if _, err := exec.LookPath(tool); err != nil {
+			return fmt.Errorf("ImageMagick %s not found: %w", tool, err)
+		}
 	}
-	if _, err := exec.LookPath("montage"); err != nil {
-		return nil, fmt.Errorf("ImageMagick montage not found: %w", err)
-	}
-	arImg, ok := img.(provider.AspectRatioImageProvider)
-	if !ok {
-		return nil, fmt.Errorf("image provider %q does not support aspect ratio", img.Name())
-	}
-	if err := img.IsAvailable(); err != nil {
-		return nil, err
-	}
-	return arImg, nil
+	return nil
 }
 
-func renderMontageTiles(ctx context.Context, arImg provider.AspectRatioImageProvider, aspectRatio string, jobs []Job, tmpDir string, opts MontageOptions) error {
-	for i := range jobs {
+func renderMontageTiles(ctx context.Context, img provider.ImageProvider, aspectRatio string, jobs []Job, tmpDir string, opts MontageOptions) error {
+	for i, job := range jobs {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
 		raw := filepath.Join(tmpDir, fmt.Sprintf("raw_%03d.png", i))
-		if err := arImg.GenerateImageWithAspectRatio(ctx, jobs[i].Prompt, raw, aspectRatio); err != nil {
-			return fmt.Errorf("job %d (%s): %w", i, jobs[i].Header, err)
+		req := provider.ImageRequest{Prompt: job.Prompt, OutputFile: raw, AspectRatio: aspectRatio}
+		if err := img.GenerateImage(ctx, req); err != nil {
+			return fmt.Errorf("job %d (%s): %w", i, job.Header, err)
 		}
-		norm := filepath.Join(tmpDir, fmt.Sprintf("norm_%03d.png", i))
-		if err := normalizeCell(ctx, raw, norm, opts.CellW, opts.CellH); err != nil {
-			return fmt.Errorf("normalize %d: %w", i, err)
-		}
-		if err := ctx.Err(); err != nil {
-			return err
-		}
-		lblPath := filepath.Join(tmpDir, fmt.Sprintf("caption_%03d.txt", i))
-		if err := os.WriteFile(lblPath, []byte(jobs[i].Header), 0o644); err != nil {
-			return err
-		}
-		labeled := filepath.Join(tmpDir, fmt.Sprintf("labeled_%03d.png", i))
-		if err := addCaptionHeader(ctx, norm, labeled, lblPath, opts.CellW, opts.HeaderH); err != nil {
-			return fmt.Errorf("header %d: %w", i, err)
+		if err := labelTile(ctx, raw, job.Header, i, tmpDir, opts); err != nil {
+			return fmt.Errorf("tile %d: %w", i, err)
 		}
 	}
 	return nil
+}
+
+// labelTile crops one picture to the cell size and puts its caption bar on top.
+func labelTile(ctx context.Context, raw, header string, i int, tmpDir string, opts MontageOptions) error {
+	norm := filepath.Join(tmpDir, fmt.Sprintf("norm_%03d.png", i))
+	if err := normalizeCell(ctx, raw, norm, opts.CellW, opts.CellH); err != nil {
+		return err
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	captionPath := filepath.Join(tmpDir, fmt.Sprintf("caption_%03d.txt", i))
+	if err := os.WriteFile(captionPath, []byte(header), 0o644); err != nil {
+		return err
+	}
+	labeled := filepath.Join(tmpDir, fmt.Sprintf("labeled_%03d.png", i))
+	return addCaptionHeader(ctx, norm, labeled, captionPath, opts.CellW, opts.HeaderH)
 }
 
 func runMontageCommand(ctx context.Context, tmpDir, outPath string, opts MontageOptions) error {
@@ -245,7 +246,7 @@ func Run(ctx context.Context, configPath, outPath, scene, aspectRatio string) er
 	jobs := BuildJobs(cfg, scene)
 	opts := defaultMontageOptions(len(jobs))
 
-	img, err := buildImageProvider(cfg)
+	img, err := image.DefaultRegistry().NewFromConfig(cfg)
 	if err != nil {
 		return err
 	}
@@ -256,16 +257,4 @@ func Run(ctx context.Context, configPath, outPath, scene, aspectRatio string) er
 		aspectRatio = "16:9"
 	}
 	return GenerateMontage(ctx, img, aspectRatio, jobs, outPath, opts)
-}
-
-func buildImageProvider(cfg *config.Config) (provider.ImageProvider, error) {
-	p, err := image.DefaultRegistry().NewFromConfig(cfg)
-	if err != nil {
-		return nil, err
-	}
-	ip, ok := p.(provider.ImageProvider)
-	if !ok {
-		return nil, fmt.Errorf("image provider %q does not satisfy ImageProvider", cfg.Provider.Image)
-	}
-	return ip, nil
 }

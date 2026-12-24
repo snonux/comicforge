@@ -13,13 +13,14 @@
 - Put application logic under `internal/`.
 - Use `mage` for project tasks (`build`, `test` with `-race`, `lint`, `install`, `clean`, `stylegrid`).
 - `cmd/stylegrid` + `internal/stylegrid`: montage of all configured `styles.*` lines and `story.genres` (`mage stylegrid` / `go run ./cmd/stylegrid`).
+- Image backends implement `provider.ImageProvider` with one `ImageRequest` type (`internal/image`: Gemini and OpenRouter). Mark failures that a retry cannot fix with `provider.Permanent`.
 - Style families live in a map (`styles` YAML / `StyleConfig`); `story.realistic_weight` biases photorealistic vs other families when ultra flags are unset.
 
 ## Generating comics
 
 - Before generating a comic or image, read [the generation workflow](docs/GENERATING.md). It covers setup, exact CLI commands, language/script settings, page counts, output files, verification, and reruns.
 - Build with `mage build` and run `./comicforge` from the repository root. Use an explicit `--config`, the intended vocabulary, and a fresh `--slug` or output root for each new comic.
-- Full comics use `--vocab`; single images use `--prompt`. Generation calls Gemini APIs. Narration requires `--narrate`; verify the actual PDF/MP3 files because optional output failures may only produce warnings.
+- Full comics use `--vocab`; single images use `--prompt`. Generation calls Gemini APIs, and OpenRouter with `--image-provider openrouter`. Finish an interrupted comic with `--resume --slug <slug>`. Narration requires `--narrate`; verify the actual PDF/MP3 files because optional output failures may only produce warnings.
 - Detailed references: [configuration](docs/CONFIGURATION.md), [usage](docs/USAGE.md), [PDF export](docs/PDF.md), and [style previews](docs/STYLEGRID.md).
 
 ## Page shape and PDF

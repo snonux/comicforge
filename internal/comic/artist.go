@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"path/filepath"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -15,8 +14,10 @@ import (
 
 // ArtistConfig configures comic page generation.
 type ArtistConfig struct {
-	ImageProvider  provider.ImageProvider
-	TextProvider   provider.TextProvider
+	ImageProvider provider.ImageProvider
+	TextProvider  provider.TextProvider
+	// VisionProvider proofreads page lettering; nil disables proofreading.
+	VisionProvider provider.VisionProvider
 	Prompts        PromptRenderer
 	OutputDir      string
 	Style          string
@@ -33,46 +34,43 @@ type ArtistConfig struct {
 	PromptMaxChars int
 	PageMaxRetries int
 	PageRetryBase  time.Duration
+	// CharacterSheet draws a model sheet first and passes it to every page.
+	CharacterSheet bool
+	// LetteringRetries is how often a page's misspelled lettering may be repaired.
+	LetteringRetries int
 	// DINA4PDF is true when pdf.presentation is print or book (ISO A4 portrait PDF pages).
 	DINA4PDF bool
 }
 
 // Artist generates comic-book pages.
 type Artist struct {
-	imageProvider  provider.ImageProvider
-	textProvider   provider.TextProvider
-	prompts        PromptRenderer
-	outputDir      string
-	style          string
-	styleMode      string
-	styles         map[string][]string
-	theme          string
-	aspectRatio    string
-	pageFrame      string
-	language       string
-	script         string
-	ultraRealistic bool
-	storyPages     int
-	galleryPages   int
-	panelsPerPage  int
-	promptMaxChars int
-	pageMaxRetries int
-	pageRetryBase  time.Duration
-	dina4PDF       bool
-	sleep          func(context.Context, time.Duration) error
-	validateImage  imageOutputValidator
-	initErr        error
+	imageProvider    provider.ImageProvider
+	textProvider     provider.TextProvider
+	visionProvider   provider.VisionProvider
+	prompts          PromptRenderer
+	outputDir        string
+	style            string
+	styleMode        string
+	styles           map[string][]string
+	theme            string
+	aspectRatio      string
+	pageFrame        string
+	language         string
+	script           string
+	ultraRealistic   bool
+	storyPages       int
+	galleryPages     int
+	panelsPerPage    int
+	promptMaxChars   int
+	pageMaxRetries   int
+	pageRetryBase    time.Duration
+	dina4PDF         bool
+	characterSheet   bool
+	letteringRetries int
+	sleep            func(context.Context, time.Duration) error
+	validateImage    imageOutputValidator
+	initErr          error
 }
-
-type referenceImageGenerator interface {
-	GenerateImageWithReferences(context.Context, string, string, [][]byte) error
-}
-
-type referenceAspectRatioImageGenerator interface {
-	GenerateImageWithReferencesAndAspectRatio(context.Context, string, string, [][]byte, string) error
-}
-
-type imageOutputValidator func(context.Context, string, string, string) error
 
 // NewArtist creates an Artist.
 func NewArtist(cfg *ArtistConfig) *Artist {
@@ -92,8 +90,24 @@ func NewArtist(cfg *ArtistConfig) *Artist {
 		return a
 	}
 
+	a.configure(cfg)
+
+	if a.imageProvider == nil {
+		a.initErr = fmt.Errorf("%w: image provider", ErrMissingProvider)
+	}
+	if a.prompts == nil {
+		a.initErr = errorsJoin(a.initErr, fmt.Errorf("%w: prompt renderer", ErrMissingProvider))
+	}
+	return a
+}
+
+// configure copies cfg over the defaults set by NewArtist.
+func (a *Artist) configure(cfg *ArtistConfig) {
 	a.imageProvider = cfg.ImageProvider
 	a.textProvider = cfg.TextProvider
+	a.visionProvider = cfg.VisionProvider
+	a.characterSheet = cfg.CharacterSheet
+	a.letteringRetries = cfg.LetteringRetries
 	a.prompts = cfg.Prompts
 	a.outputDir = orDefault(cfg.OutputDir, a.outputDir)
 	a.style = cfg.Style
@@ -122,17 +136,10 @@ func NewArtist(cfg *ArtistConfig) *Artist {
 		a.pageRetryBase = pageRetryBase
 	}
 	a.dina4PDF = cfg.DINA4PDF
-
-	if a.imageProvider == nil {
-		a.initErr = fmt.Errorf("%w: image provider", ErrMissingProvider)
-	}
-	if a.prompts == nil {
-		a.initErr = errorsJoin(a.initErr, fmt.Errorf("%w: prompt renderer", ErrMissingProvider))
-	}
-	return a
 }
 
 // DrawComicPages renders the cover, story pages, gallery pages, and back cover.
+// It returns the pages in reading order; the character sheet is not one of them.
 func (a *Artist) DrawComicPages(ctx context.Context, storyText, bible, titleSlug string, entries []WordEntry, panelScript [][]string) ([]string, error) {
 	if err := a.ready(); err != nil {
 		return nil, err
@@ -147,56 +154,102 @@ func (a *Artist) DrawComicPages(ctx context.Context, storyText, bible, titleSlug
 	if err != nil {
 		return nil, err
 	}
+	refs := &referenceSet{}
+	if err := a.drawCharacterSheet(ctx, titleSlug, style, resolvedBible, refs); err != nil {
+		return nil, err
+	}
 
 	var paths []string
-	var recentRefs [][]byte
-	paths, recentRefs, err = a.renderAndCollect(ctx, paths, recentRefs, titleSlug+"_cover", coverPromptTemplate, a.coverPromptData(storyText, style, resolvedBible), "cover page", true)
-	if err != nil {
-		return nil, err
-	}
-
-	sections := splitIntoSections(storyText, a.storyPages)
-	for i, section := range sections {
-		pageNum := i + 1
-		data := a.storyPagePromptData(section, pageNum, style, resolvedBible, entries, panelScript)
-		paths, recentRefs, err = a.renderAndCollect(ctx, paths, recentRefs, fmt.Sprintf("%s_page_%d", titleSlug, pageNum), storyPagePromptTemplate, data, fmt.Sprintf("story page %d", pageNum), true)
+	for i, job := range a.pageJobs(storyText, style, resolvedBible, blurb, titleSlug, entries, panelScript) {
+		path, err := a.renderPage(ctx, job, refs.images())
 		if err != nil {
 			return nil, err
 		}
-	}
-
-	for i := 0; i < a.galleryPages; i++ {
-		galleryNum := i + 1
-		data := a.galleryPromptData(style, resolvedBible, galleryNum)
-		paths, recentRefs, err = a.renderAndCollect(ctx, paths, recentRefs, fmt.Sprintf("%s_gallery_%d", titleSlug, galleryNum), galleryPagePromptTemplate, data, fmt.Sprintf("gallery page %d/%d", galleryNum, a.galleryPages), true)
-		if err != nil {
-			return nil, err
+		paths = append(paths, path)
+		img, readErr := os.ReadFile(path)
+		if readErr != nil {
+			fmt.Printf("  Warning: %s cannot serve as a reference: %v\n", job.label, readErr)
+			continue
 		}
-	}
-
-	paths, _, err = a.renderAndCollect(ctx, paths, recentRefs, titleSlug+"_back", backCoverPromptTemplate, a.backPromptData(storyText, style, resolvedBible, blurb), "back cover", false)
-	if err != nil {
-		return nil, err
+		if i == 0 {
+			refs.pin(img) // the cover sets the look of the whole comic
+		} else {
+			refs.setLatest(img)
+		}
 	}
 	return paths, nil
 }
 
-// renderAndCollect renders one page, appends its path, and optionally tracks bytes as a reference.
-func (a *Artist) renderAndCollect(ctx context.Context, paths []string, recentRefs [][]byte, fileName, templateName string, data map[string]any, label string, trackRefs bool) ([]string, [][]byte, error) {
-	p, err := a.renderPage(ctx, fileName, templateName, data, label, recentRefs)
+// drawCharacterSheet renders the model sheet and pins it as a reference. The comic can
+// do without one, so only cancellation and permanent failures, which would hit every
+// page as well, stop the run.
+func (a *Artist) drawCharacterSheet(ctx context.Context, titleSlug, style, bible string, refs *referenceSet) error {
+	if !a.characterSheet || strings.TrimSpace(bible) == "" {
+		return nil
+	}
+	path, err := a.renderPage(ctx, pageJob{
+		fileName: titleSlug + "_character_sheet",
+		template: characterSheetTemplate,
+		label:    "character sheet",
+		data: map[string]any{
+			"Style":                   localizedStylePrompt(style, a.language, a.script),
+			"Bible":                   bible,
+			"RenderingRequirement":    a.renderingRequirement(),
+			"RenderingRequirementEnd": a.renderingRequirementEnd(),
+		},
+		// Several full-body views side by side need width, whatever the page shape.
+		aspectRatio: characterSheetAspectRatio,
+	}, nil)
 	if err != nil {
-		return paths, recentRefs, err
-	}
-	if p == "" {
-		return paths, recentRefs, nil
-	}
-	paths = append(paths, p)
-	if trackRefs {
-		if pageBytes, readErr := os.ReadFile(p); readErr == nil {
-			recentRefs = appendRef(recentRefs, pageBytes)
+		if (ctx != nil && ctx.Err() != nil) || provider.IsPermanent(err) {
+			return err
 		}
+		fmt.Printf("  Warning: continuing without a character sheet: %v\n", err)
+		return nil
 	}
-	return paths, recentRefs, nil
+	img, err := os.ReadFile(path)
+	if err != nil {
+		fmt.Printf("  Warning: continuing without a character sheet: %v\n", err)
+		return nil
+	}
+	refs.pin(img)
+	return nil
+}
+
+// pageJobs lists the comic's pages in reading order, starting with the cover.
+func (a *Artist) pageJobs(storyText, style, bible, blurb, titleSlug string, entries []WordEntry, panelScript [][]string) []pageJob {
+	jobs := []pageJob{{
+		fileName:  titleSlug + "_cover",
+		template:  coverPromptTemplate,
+		label:     "cover page",
+		data:      a.coverPromptData(storyText, style, bible),
+		lettering: localizedBrandName(a.language, a.script) + "\n" + storyText,
+	}}
+	for i, section := range splitIntoSections(storyText, a.storyPages) {
+		script := strings.Join(pageScriptForPage(panelScript, i), "\n")
+		jobs = append(jobs, pageJob{
+			fileName:  fmt.Sprintf("%s_page_%d", titleSlug, i+1),
+			template:  storyPagePromptTemplate,
+			label:     fmt.Sprintf("story page %d", i+1),
+			data:      a.storyPagePromptData(section, i+1, style, bible, entries, panelScript),
+			lettering: strings.TrimSpace(script + "\n" + section + "\n" + buildWordList(entries, "")),
+		})
+	}
+	for i := 1; i <= a.galleryPages; i++ {
+		jobs = append(jobs, pageJob{
+			fileName: fmt.Sprintf("%s_gallery_%d", titleSlug, i),
+			template: galleryPagePromptTemplate,
+			label:    fmt.Sprintf("gallery page %d/%d", i, a.galleryPages),
+			data:     a.galleryPromptData(style, bible, i),
+		})
+	}
+	return append(jobs, pageJob{
+		fileName:  titleSlug + "_back",
+		template:  backCoverPromptTemplate,
+		label:     "back cover",
+		data:      a.backPromptData(storyText, style, bible, blurb),
+		lettering: strings.Join([]string{blurb, localizedBrandName(a.language, a.script), storyText}, "\n"),
+	})
 }
 
 func (a *Artist) ready() error {
@@ -209,118 +262,16 @@ func (a *Artist) ready() error {
 	return nil
 }
 
-func (a *Artist) renderPage(ctx context.Context, fileName, templateName string, data map[string]any, label string, refs [][]byte) (string, error) {
-	path := filepath.Join(a.outputDir, fileName+".png")
-	if _, err := os.Stat(path); err == nil {
-		fmt.Printf("  Skipping %s (already exists)\n", filepath.Base(path))
-		return path, nil
-	}
-	prompt, err := a.prompts.RenderPrompt(templateName, data)
-	if err != nil {
-		return "", fmt.Errorf("render %s prompt: %w", label, err)
-	}
-	if err := a.generateWithRetry(ctx, prompt, path, label, refs); err != nil {
-		return "", err
-	}
-	return path, nil
-}
-
-func (a *Artist) generateWithRetry(ctx context.Context, prompt, outputFile, label string, refs [][]byte) error {
-	return a.generateWithRetryAndValidation(ctx, prompt, outputFile, label, refs, a.validateImage)
-}
-
 func (a *Artist) generatePromptImage(ctx context.Context, prompt, outputFile string) error {
 	renderedPrompt, err := a.prompts.RenderPrompt(manualPromptTemplate, a.manualPromptData(prompt))
 	if err != nil {
 		return fmt.Errorf("render manual prompt: %w", err)
 	}
-	return a.generateWithRetryAndValidation(ctx, renderedPrompt, outputFile, "manual prompt image", nil, a.validateImage)
-}
-
-func (a *Artist) generateWithRetryAndValidation(ctx context.Context, prompt, outputFile, label string, refs [][]byte, validator imageOutputValidator) error {
-	if ctx == nil {
-		ctx = context.Background()
-	}
-	attempts := a.pageMaxRetries
-	sleeper := a.sleep
-	if sleeper == nil {
-		sleeper = waitForImageRetry
-	}
-	for attempt := 1; attempt <= attempts; attempt++ {
-		if err := ctx.Err(); err != nil {
-			return fmt.Errorf("%s canceled: %w", label, err)
-		}
-		callCtx, cancel := withTimeout(ctx, helperTimeout)
-		err := a.generateImage(callCtx, prompt, outputFile, refs)
-		if ctxErr := ctx.Err(); ctxErr != nil {
-			cancel()
-			if validator != nil {
-				// Resumed renders skip existing files, so discard unvalidated output.
-				_ = os.Remove(outputFile)
-			}
-			return fmt.Errorf("%s canceled: %w", label, ctxErr)
-		}
-		if err == nil && validator != nil {
-			if leakErr := validator(callCtx, outputFile, label, a.script); leakErr != nil {
-				_ = os.Remove(outputFile)
-				err = leakErr
-			}
-		}
-		cancel()
-		if ctxErr := ctx.Err(); ctxErr != nil {
-			return fmt.Errorf("%s canceled: %w", label, ctxErr)
-		}
-		if err == nil {
-			return nil
-		}
-		if attempt < attempts {
-			pause := a.pageRetryBase * time.Duration(attempt)
-			fmt.Printf("  Warning: %s attempt %d/%d failed (%v), retrying in %s...\n", label, attempt, attempts, err, pause)
-			if waitErr := sleeper(ctx, pause); waitErr != nil {
-				return fmt.Errorf("%s retry wait: %w", label, waitErr)
-			}
-			continue
-		}
-		return fmt.Errorf("%s failed after %d attempts: %w", label, attempts, err)
-	}
-	return nil
-}
-
-func waitForImageRetry(ctx context.Context, pause time.Duration) error {
-	timer := time.NewTimer(pause)
-	defer timer.Stop()
-	select {
-	case <-ctx.Done():
-		return ctx.Err()
-	case <-timer.C:
-		return nil
-	}
-}
-
-func (a *Artist) generateImage(ctx context.Context, prompt, outputFile string, refs [][]byte) error {
-	if withRefs, ok := a.imageProvider.(referenceAspectRatioImageGenerator); ok {
-		return withRefs.GenerateImageWithReferencesAndAspectRatio(ctx, prompt, outputFile, refs, a.aspectRatio)
-	}
-	if len(refs) > 0 {
-		if withRefs, ok := a.imageProvider.(referenceImageGenerator); ok {
-			return withRefs.GenerateImageWithReferences(ctx, prompt, outputFile, refs)
-		}
-	}
-	if withAspectRatio, ok := a.imageProvider.(provider.AspectRatioImageProvider); ok {
-		return withAspectRatio.GenerateImageWithAspectRatio(ctx, prompt, outputFile, a.aspectRatio)
-	}
-	return a.imageProvider.GenerateImage(ctx, prompt, outputFile)
-}
-
-func appendRef(refs [][]byte, imgBytes []byte) [][]byte {
-	if len(imgBytes) == 0 {
-		return refs
-	}
-	refs = append(refs, imgBytes)
-	if len(refs) > 2 {
-		refs = [][]byte{refs[0], refs[len(refs)-1]}
-	}
-	return refs
+	return a.generateWithRetry(ctx, provider.ImageRequest{
+		Prompt:      renderedPrompt,
+		OutputFile:  outputFile,
+		AspectRatio: a.aspectRatio,
+	}, "manual prompt image")
 }
 
 func (a *Artist) resolveHelperTexts(ctx context.Context, storyText, prebuiltBible string) (string, string, error) {

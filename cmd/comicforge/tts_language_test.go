@@ -10,6 +10,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"git.buetow.org/comicforge/internal/provider"
 )
 
 type speechRequestTransport func(*http.Request) (*http.Response, error)
@@ -48,6 +50,9 @@ func TestBuildTTSProviderUsesConfiguredStoryLanguage(t *testing.T) {
 			var calls int
 			http.DefaultTransport = speechRequestTransport(func(r *http.Request) (*http.Response, error) {
 				calls++
+				if !strings.HasPrefix(r.URL.Path, "/v1beta/") {
+					t.Fatalf("path = %s, want v1beta, the only version with speech settings", r.URL.Path)
+				}
 				var body struct {
 					GenerationConfig struct {
 						SpeechConfig map[string]json.RawMessage `json:"speechConfig"`
@@ -89,7 +94,7 @@ func TestBuildTTSProviderUsesConfiguredStoryLanguage(t *testing.T) {
 			if err != nil {
 				t.Fatalf("buildTTSProvider() error = %v", err)
 			}
-			if err := p.GenerateAudio(context.Background(), "Narration", filepath.Join(dir, "out.mp3")); err != nil {
+			if err := p.GenerateAudio(context.Background(), provider.SpeechRequest{Text: "Narration", OutputFile: filepath.Join(dir, "out.mp3")}); err != nil {
 				t.Fatalf("GenerateAudio() error = %v", err)
 			}
 			if calls != 1 {

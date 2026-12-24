@@ -2,7 +2,7 @@
 
 [Back to README](../README.md)
 
-**Image aspect ratio** controls both the Gemini generation API and the wording in prompt templates (widescreen vs tall comic page). It comes from configuration unless overridden on the command line.
+**Image aspect ratio** controls both the image generation API and the wording in prompt templates (widescreen vs tall comic page). It comes from configuration unless overridden on the command line.
 
 | Source | Effect |
 |--------|--------|

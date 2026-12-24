@@ -3,6 +3,7 @@ package text
 import (
 	"context"
 	"fmt"
+	"net/http"
 	"strings"
 
 	"google.golang.org/genai"
@@ -14,7 +15,7 @@ import (
 
 const (
 	// DefaultModel is the Gemini text model used for story generation.
-	DefaultModel = "gemini-2.5-flash"
+	DefaultModel = "gemini-3.8-flash"
 )
 
 // GeminiConfig holds the settings needed to build a Gemini-backed text provider.
@@ -120,6 +121,36 @@ func (g *GeminiProvider) generateTextImpl(ctx context.Context, prompt string) (s
 	})
 	if err != nil {
 		return "", fmt.Errorf("generate text: %w", err)
+	}
+	text := strings.TrimSpace(resp.Text())
+	if text == "" {
+		return "", fmt.Errorf("no text content returned")
+	}
+	return text, nil
+}
+
+// GenerateTextFromImage answers prompt about an encoded image.
+func (g *GeminiProvider) GenerateTextFromImage(ctx context.Context, prompt string, image []byte) (string, error) {
+	if err := g.IsAvailable(); err != nil {
+		return "", err
+	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if strings.TrimSpace(prompt) == "" || len(image) == 0 {
+		return "", fmt.Errorf("prompt and image are required")
+	}
+	resp, err := apicircuit.Execute(circuitRegistry, g.Name(), apicircuit.CapabilityText, func() (*genai.GenerateContentResponse, error) {
+		return geminiGenerateContent(ctx, g.client, g.model, []*genai.Content{{
+			Role: string(genai.RoleUser),
+			Parts: []*genai.Part{
+				{InlineData: &genai.Blob{MIMEType: http.DetectContentType(image), Data: image}},
+				{Text: prompt},
+			},
+		}}, nil)
+	})
+	if err != nil {
+		return "", fmt.Errorf("read image: %w", err)
 	}
 	text := strings.TrimSpace(resp.Text())
 	if text == "" {

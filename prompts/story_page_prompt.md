@@ -4,6 +4,7 @@ Page dimensions: {{.PageFrame}}.
 UNIQUE STORY PAGE {{.PageNum}} OF {{.TotalPages}} — render this page as a NEW story beat, not a repeat of any previous page.
 The exact page-specific panel plan is the highest priority instruction:
 {{.PanelLayout}}
+The panel letters above only give the reading order. Never draw them or any other panel label or number.
 
 CONTINUITY RULE:
   • This page must continue the story with different actions, settings, poses, camera angles, and foreground objects from all earlier pages.

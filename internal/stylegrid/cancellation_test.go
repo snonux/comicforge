@@ -19,7 +19,7 @@ type tileImageProvider struct {
 	cancel  context.CancelFunc
 }
 
-var _ provider.AspectRatioImageProvider = (*tileImageProvider)(nil)
+var _ provider.ImageProvider = (*tileImageProvider)(nil)
 
 func TestGenerateMontageDeadlineCancelsConversion(t *testing.T) {
 	for _, stage := range []string{"normalize", "caption"} {
@@ -97,13 +97,9 @@ func (p *tileImageProvider) Name() string { return "tile-test" }
 
 func (p *tileImageProvider) IsAvailable() error { return nil }
 
-func (p *tileImageProvider) GenerateImage(ctx context.Context, prompt, outputFile string) error {
-	return p.GenerateImageWithAspectRatio(ctx, prompt, outputFile, "16:9")
-}
-
-func (p *tileImageProvider) GenerateImageWithAspectRatio(_ context.Context, _, outputFile, _ string) error {
-	p.outputs = append(p.outputs, outputFile)
-	if err := os.WriteFile(outputFile, []byte("raw tile"), 0o600); err != nil {
+func (p *tileImageProvider) GenerateImage(_ context.Context, req provider.ImageRequest) error {
+	p.outputs = append(p.outputs, req.OutputFile)
+	if err := os.WriteFile(req.OutputFile, []byte("raw tile"), 0o600); err != nil {
 		return err
 	}
 	if p.cancel != nil {

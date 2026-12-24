@@ -8,13 +8,15 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
+
+	"git.buetow.org/comicforge/internal/provider"
 )
 
 type retryImageProvider func(context.Context) error
 
 func (retryImageProvider) Name() string       { return "retry-test" }
 func (retryImageProvider) IsAvailable() error { return nil }
-func (p retryImageProvider) GenerateImage(ctx context.Context, _, _ string) error {
+func (p retryImageProvider) GenerateImage(ctx context.Context, _ provider.ImageRequest) error {
 	return p(ctx)
 }
 
@@ -38,7 +40,7 @@ func TestGenerateWithRetryStopsBeforeCanceledAttempt(t *testing.T) {
 				t.Fatal("unexpected retry wait")
 				return nil
 			}
-			err := a.generateWithRetry(ctx, "prompt", "unused.png", "cover", nil)
+			err := a.generateWithRetry(ctx, provider.ImageRequest{Prompt: "prompt", OutputFile: "unused.png"}, "cover")
 			if !errors.Is(err, ctx.Err()) || calls != 0 {
 				t.Fatalf("error = %v, calls = %d; want %v and no calls", err, calls, ctx.Err())
 			}
@@ -66,7 +68,7 @@ func TestGenerateWithRetryStopsWhenCanceledDuringAPI(t *testing.T) {
 				t.Fatal("unexpected retry wait after cancellation")
 				return nil
 			}
-			err := a.generateWithRetry(ctx, "prompt", filepath.Join(t.TempDir(), "out.png"), "cover", nil)
+			err := a.generateWithRetry(ctx, provider.ImageRequest{Prompt: "prompt", OutputFile: filepath.Join(t.TempDir(), "out.png")}, "cover")
 			if !errors.Is(err, context.Canceled) || calls != 1 {
 				t.Fatalf("error = %v, calls = %d; want cancellation and one call", err, calls)
 			}
@@ -79,6 +81,7 @@ func TestRenderPageRemovesUnvalidatedOutputAfterCancellation(t *testing.T) {
 		t.Run(fmt.Sprint(providerErr), func(t *testing.T) {
 			ctx, cancel := context.WithCancel(context.Background())
 			defer cancel()
+			coverJob := pageJob{fileName: "cover", template: coverPromptTemplate, label: "cover"}
 			outputDir := t.TempDir()
 			outputFile := filepath.Join(outputDir, "cover.png")
 			calls := 0
@@ -99,7 +102,7 @@ func TestRenderPageRemovesUnvalidatedOutputAfterCancellation(t *testing.T) {
 				validations++
 				return nil
 			}
-			if _, err := a.renderPage(ctx, "cover", coverPromptTemplate, nil, "cover", nil); !errors.Is(err, context.Canceled) {
+			if _, err := a.renderPage(ctx, coverJob, nil); !errors.Is(err, context.Canceled) {
 				t.Fatalf("renderPage() error = %v, want cancellation", err)
 			}
 			if _, err := os.Stat(outputFile); !errors.Is(err, os.ErrNotExist) {
@@ -108,7 +111,7 @@ func TestRenderPageRemovesUnvalidatedOutputAfterCancellation(t *testing.T) {
 			if calls != 1 || validations != 0 {
 				t.Fatalf("calls = %d, validations = %d; want 1 and 0", calls, validations)
 			}
-			if _, err := a.renderPage(context.Background(), "cover", coverPromptTemplate, nil, "cover", nil); err != nil {
+			if _, err := a.renderPage(context.Background(), coverJob, nil); err != nil {
 				t.Fatalf("resumed renderPage() error = %v", err)
 			}
 			if calls != 2 || validations != 1 {
@@ -135,7 +138,7 @@ func TestGenerateWithRetryCancellationInterruptsBackoff(t *testing.T) {
 	}
 	result := make(chan error, 1)
 	go func() {
-		result <- a.generateWithRetry(ctx, "prompt", "unused.png", "cover", nil)
+		result <- a.generateWithRetry(ctx, provider.ImageRequest{Prompt: "prompt", OutputFile: "unused.png"}, "cover")
 	}()
 	select {
 	case <-waiting:
@@ -166,7 +169,7 @@ func TestGenerateWithRetryStopsWhenParentDeadlineExpires(t *testing.T) {
 		t.Fatal("unexpected retry wait after parent deadline")
 		return nil
 	}
-	err := a.generateWithRetry(ctx, "prompt", "unused.png", "cover", nil)
+	err := a.generateWithRetry(ctx, provider.ImageRequest{Prompt: "prompt", OutputFile: "unused.png"}, "cover")
 	if !errors.Is(err, context.DeadlineExceeded) || calls > 1 {
 		t.Fatalf("error = %v, calls = %d; want parent deadline and at most one call", err, calls)
 	}
@@ -184,7 +187,7 @@ func TestGenerateWithRetryChecksCancellationBeforeNextAttempt(t *testing.T) {
 		cancel()
 		return nil
 	}
-	err := a.generateWithRetry(ctx, "prompt", "unused.png", "cover", nil)
+	err := a.generateWithRetry(ctx, provider.ImageRequest{Prompt: "prompt", OutputFile: "unused.png"}, "cover")
 	if !errors.Is(err, context.Canceled) || calls != 1 {
 		t.Fatalf("error = %v, calls = %d; want cancellation and one call", err, calls)
 	}
@@ -206,7 +209,7 @@ func TestGenerateWithRetryRetriesTransientAttemptErrors(t *testing.T) {
 				pauses = append(pauses, pause)
 				return ctx.Err()
 			}
-			err := a.generateWithRetry(context.Background(), "prompt", filepath.Join(t.TempDir(), "out.png"), "cover", nil)
+			err := a.generateWithRetry(context.Background(), provider.ImageRequest{Prompt: "prompt", OutputFile: filepath.Join(t.TempDir(), "out.png")}, "cover")
 			if err != nil || calls != 3 {
 				t.Fatalf("error = %v, calls = %d; want success after three calls", err, calls)
 			}
@@ -232,7 +235,7 @@ func TestGenerateWithRetrySupportsNilContextAndSleeper(t *testing.T) {
 	a.sleep = nil
 	a.pageRetryBase = time.Nanosecond
 	//nolint:staticcheck // Preserve the existing nil-context compatibility path.
-	if err := a.generateWithRetry(nil, "prompt", "unused.png", "cover", nil); err != nil || calls != 2 {
+	if err := a.generateWithRetry(nil, provider.ImageRequest{Prompt: "prompt", OutputFile: "unused.png"}, "cover"); err != nil || calls != 2 {
 		t.Fatalf("error = %v, calls = %d; want success after two calls", err, calls)
 	}
 }
@@ -253,7 +256,7 @@ func TestGenerateWithRetryStopsWhenCanceledDuringValidation(t *testing.T) {
 		t.Fatal("unexpected retry wait after cancellation")
 		return nil
 	}
-	err := a.generateWithRetry(ctx, "prompt", filepath.Join(t.TempDir(), "out.png"), "cover", nil)
+	err := a.generateWithRetry(ctx, provider.ImageRequest{Prompt: "prompt", OutputFile: filepath.Join(t.TempDir(), "out.png")}, "cover")
 	if !errors.Is(err, context.Canceled) || calls != 1 {
 		t.Fatalf("error = %v, calls = %d; want cancellation and one call", err, calls)
 	}

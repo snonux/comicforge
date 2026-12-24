@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 	"unicode/utf8"
+
+	"git.buetow.org/comicforge/internal/provider"
 )
 
 type identityImageProvider struct {
@@ -16,9 +18,9 @@ type identityImageProvider struct {
 
 func (p *identityImageProvider) Name() string       { return "identity-image" }
 func (p *identityImageProvider) IsAvailable() error { return nil }
-func (p *identityImageProvider) GenerateImage(_ context.Context, _ string, path string) error {
+func (p *identityImageProvider) GenerateImage(_ context.Context, req provider.ImageRequest) error {
 	p.calls++
-	return os.WriteFile(path, fmt.Appendf(nil, "image %d", p.calls), 0o644)
+	return os.WriteFile(req.OutputFile, fmt.Appendf(nil, "image %d", p.calls), 0o644)
 }
 
 func TestSlugifyUnicodeAndLongTitles(t *testing.T) {

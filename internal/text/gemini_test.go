@@ -45,6 +45,29 @@ func TestGenerateTextSuccess(t *testing.T) {
 	}
 }
 
+func TestGenerateTextFromImageSendsImageAndPrompt(t *testing.T) {
+	origGen := geminiGenerateContent
+	t.Cleanup(func() { geminiGenerateContent = origGen })
+
+	png := []byte("\x89PNG\r\n\x1a\n")
+	geminiGenerateContent = func(_ context.Context, _ *genai.Client, _ string, contents []*genai.Content, _ *genai.GenerateContentConfig) (*genai.GenerateContentResponse, error) {
+		parts := contents[0].Parts
+		if len(parts) != 2 || parts[0].InlineData.MIMEType != "image/png" || parts[1].Text != "read this" {
+			t.Fatalf("unexpected parts: %#v", parts)
+		}
+		return &genai.GenerateContentResponse{Candidates: []*genai.Candidate{{
+			Content: &genai.Content{Parts: []*genai.Part{{Text: " ok "}}},
+		}}}, nil
+	}
+	p := &GeminiProvider{model: "test-model"}
+	if got, err := p.GenerateTextFromImage(context.Background(), "read this", png); err != nil || got != "ok" {
+		t.Fatalf("GenerateTextFromImage() = %q, %v", got, err)
+	}
+	if _, err := p.GenerateTextFromImage(context.Background(), "read this", nil); err == nil {
+		t.Fatal("expected an error without an image")
+	}
+}
+
 func TestGenerateTextRejectsEmptyPrompt(t *testing.T) {
 	t.Parallel()
 

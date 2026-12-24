@@ -16,6 +16,10 @@ const (
 
 	// OpenAI is the canonical provider name for OpenAI backends.
 	OpenAI = "openai"
+
+	// OpenRouter is the canonical provider name for the OpenRouter gateway, which
+	// serves image models from several vendors behind one API.
+	OpenRouter = "openrouter"
 )
 
 // ErrUnknownProvider indicates that a provider name does not map to a known backend.
@@ -28,24 +32,51 @@ type TextProvider interface {
 	GenerateText(ctx context.Context, prompt string) (string, error)
 }
 
-// ImageProvider generates images from prompts.
+// VisionProvider answers a text prompt about an image. The comic pipeline uses it
+// to proofread the lettering that image models draw into a page.
+type VisionProvider interface {
+	Name() string
+	GenerateTextFromImage(ctx context.Context, prompt string, image []byte) (string, error)
+}
+
+// ImageRequest describes one image to generate. A single request type keeps every
+// backend on the same contract, so none can silently drop references or the
+// aspect ratio the way optional per-feature interfaces allowed.
+type ImageRequest struct {
+	Prompt string
+	// OutputFile receives the generated image as PNG.
+	OutputFile string
+	// AspectRatio is "W:H"; empty uses the provider's configured ratio.
+	AspectRatio string
+	// References are encoded images that condition the result.
+	References [][]byte
+	// Edit marks References[0] as the picture to modify. Otherwise references
+	// only define what the characters look like.
+	Edit bool
+}
+
+// ImageProvider generates images from requests.
 type ImageProvider interface {
 	Name() string
 	IsAvailable() error
-	GenerateImage(ctx context.Context, prompt string, outputFile string) error
+	GenerateImage(ctx context.Context, req ImageRequest) error
 }
 
-// AspectRatioImageProvider generates images with an explicit aspect ratio.
-type AspectRatioImageProvider interface {
-	ImageProvider
-	GenerateImageWithAspectRatio(ctx context.Context, prompt string, outputFile string, aspectRatio string) error
+// SpeechRequest describes one narration.
+type SpeechRequest struct {
+	// Text is spoken word for word.
+	Text string
+	// Style directs the delivery. It is kept apart from Text because models read
+	// directions aloud when they are part of the transcript.
+	Style      string
+	OutputFile string
 }
 
 // TTSProvider generates audio from text.
 type TTSProvider interface {
 	Name() string
 	IsAvailable() error
-	GenerateAudio(ctx context.Context, text string, outputFile string) error
+	GenerateAudio(ctx context.Context, req SpeechRequest) error
 }
 
 // TextConfig exposes the configured text provider name.
@@ -156,7 +187,7 @@ func NormalizeName(name string) string {
 // IsKnownName reports whether the name matches a supported provider family.
 func IsKnownName(name string) bool {
 	switch NormalizeName(name) {
-	case Gemini, OpenAI:
+	case Gemini, OpenAI, OpenRouter:
 		return true
 	default:
 		return false

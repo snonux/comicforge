@@ -11,6 +11,7 @@ Run these commands from the repository root, where the default prompt templates 
 | Go (see [`go.mod`](../go.mod)) | Build and tests |
 | Mage | Project build and development tasks |
 | Gemini API key (`api.google_api_key`, `COMICFORGE_API_GOOGLE_API_KEY`, or `GOOGLE_API_KEY`) | Text, image, and TTS generation |
+| OpenRouter API key (`api.openrouter_api_key`, `COMICFORGE_API_OPENROUTER_API_KEY`, or `OPENROUTER_API_KEY`) | Optional: image models from other vendors |
 | [ImageMagick](https://imagemagick.org/) `convert` | Assembling `comics/PDF/*.pdf` |
 | ImageMagick `montage` | `mage stylegrid` / `cmd/stylegrid` montages |
 | `ffmpeg` | Narration MP3 encoding and ambient/audio mixing |

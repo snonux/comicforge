@@ -26,12 +26,17 @@ const (
 	panelScriptPromptTemplate     = "panel_script_prompt.md"
 	bibleSystemTemplate           = "bible_system.md"
 	blurbSystemTemplate           = "blurb_system.md"
+	characterSheetTemplate        = "character_sheet_prompt.md"
+	letteringCheckTemplate        = "lettering_check_prompt.md"
+	letteringFixTemplate          = "lettering_fix_prompt.md"
 	renderingRequirementPrompt    = "rendering_requirement.md"
 	renderingRequirementEndPrompt = "rendering_requirement_end.md"
 )
 
 const (
-	storyTimeout = 120 * time.Second
+	// Thinking models spend minutes on a full story bundle or a detailed page.
+	storyTimeout = 5 * time.Minute
+	imageTimeout = 5 * time.Minute
 
 	storyBibleSeparator = "---CHARACTER GUIDE---"
 	storyTitleSeparator = "---COMIC TITLE---"
@@ -44,12 +49,15 @@ const (
 	pageRetryBase        = 15 * time.Second
 	comicPageAspectRatio = "16:9"
 	comicPromptMaxChars  = 900
-	helperTimeout        = 90 * time.Second
+	helperTimeout        = 2 * time.Minute
 	helperMaxTokens      = int32(8192)
 	helperRetryPause     = 15 * time.Second
 	narratorTimeout      = 3 * time.Minute
 	narratorChunkWords   = 100
 )
+
+// characterSheetAspectRatio is wide enough for several views side by side.
+const characterSheetAspectRatio = "16:9"
 
 const (
 	styleModeRealistic  = "realistic"
@@ -108,10 +116,11 @@ type GenerateResult struct {
 	PanelScript [][]string
 }
 
-// StoryRunner runs the comic generation pipeline from either a vocabulary file
-// or a direct manual prompt.
+// StoryRunner runs the comic generation pipeline from a vocabulary file, an
+// interrupted earlier run, or a direct manual prompt.
 type StoryRunner interface {
 	Run(ctx context.Context, batchFile string) error
+	Resume(ctx context.Context) error
 	RunPrompt(ctx context.Context, prompt string) error
 }
 

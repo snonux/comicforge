@@ -1,67 +1,33 @@
 package image
 
 import (
-	"context"
-	"io"
-	"strings"
-
 	"git.buetow.org/comicforge/internal/provider"
 )
 
 const (
 	// Gemini is the canonical provider name for Google's Gemini backend.
-	Gemini = "gemini"
+	Gemini = provider.Gemini
 
 	// OpenAI is the canonical provider name for OpenAI backends.
-	OpenAI = "openai"
+	OpenAI = provider.OpenAI
+
+	// OpenRouter is the canonical provider name for the OpenRouter gateway.
+	OpenRouter = provider.OpenRouter
 )
 
-// SearchResult represents a single generated image result.
-type SearchResult struct {
-	ID           string
-	URL          string
-	ThumbnailURL string
-	Width        int
-	Height       int
-	Description  string
-	Attribution  string
-	Source       string
-}
+// Provider is the shared image provider contract.
+type Provider = provider.ImageProvider
 
-// SearchOptions configures image generation for Gemini (and compatible providers).
-// Fields are limited to what the generator consumes; stock-photo search knobs
-// (pagination, SafeSearch, orientation, etc.) are intentionally absent.
-type SearchOptions struct {
-	Query           string
-	Translation     string
-	CustomPrompt    string
-	AspectRatio     string
-	ReferenceImages [][]byte
-}
-
-// DefaultSearchOptions returns generation options for a language-learning query.
-func DefaultSearchOptions(query string) *SearchOptions {
-	return &SearchOptions{
-		Query: query,
-	}
-}
-
-// Provider generates, downloads, and describes images.
-type Provider interface {
-	Name() string
-	Search(ctx context.Context, opts *SearchOptions) ([]SearchResult, error)
-	Download(ctx context.Context, url string) (io.ReadCloser, error)
-	GetAttribution(result *SearchResult) string
-}
-
-// SearchError represents a provider failure.
-type SearchError struct {
+// GenerationError represents an image provider failure. Err keeps the cause so
+// callers can tell permanent failures from retryable ones.
+type GenerationError struct {
 	Provider string
 	Code     string
 	Message  string
+	Err      error
 }
 
-func (e *SearchError) Error() string {
+func (e *GenerationError) Error() string {
 	switch {
 	case e == nil:
 		return ""
@@ -74,20 +40,13 @@ func (e *SearchError) Error() string {
 	}
 }
 
+// Unwrap exposes the underlying cause.
+func (e *GenerationError) Unwrap() error {
+	if e == nil {
+		return nil
+	}
+	return e.Err
+}
+
 // ErrUnknownProvider indicates that no provider is registered for a name.
 var ErrUnknownProvider = provider.ErrUnknownProvider
-
-// NormalizeName returns a canonical lower-case provider name.
-func NormalizeName(name string) string {
-	return strings.ToLower(strings.TrimSpace(name))
-}
-
-// IsKnownName reports whether the name matches a supported provider family.
-func IsKnownName(name string) bool {
-	switch NormalizeName(name) {
-	case Gemini, OpenAI:
-		return true
-	default:
-		return false
-	}
-}

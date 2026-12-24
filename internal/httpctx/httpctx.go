@@ -12,6 +12,10 @@ import (
 )
 
 const (
+	// genAIAPIVersion is set explicitly because newer SDKs default to v1, which rejects
+	// the speech settings that narration needs.
+	genAIAPIVersion = "v1beta"
+
 	// GenAIHTTPTimeout bounds each Google GenAI SDK HTTP request.
 	GenAIHTTPTimeout = 30 * time.Minute
 
@@ -45,7 +49,8 @@ func ImageDownloadHTTPClient() *http.Client {
 }
 
 // NewGenAIClient wraps genai.NewClient, setting HTTPClient when the config does
-// not supply one so outbound requests never rely on an unbounded default.
+// not supply one so outbound requests never rely on an unbounded default. It also
+// selects the API version unless the config names one.
 func NewGenAIClient(ctx context.Context, cfg *genai.ClientConfig) (*genai.Client, error) {
 	if cfg == nil {
 		cfg = &genai.ClientConfig{}
@@ -54,6 +59,9 @@ func NewGenAIClient(ctx context.Context, cfg *genai.ClientConfig) (*genai.Client
 	merged := *cfg
 	if merged.HTTPClient == nil {
 		merged.HTTPClient = GenAIHTTPClient()
+	}
+	if merged.HTTPOptions.APIVersion == "" {
+		merged.HTTPOptions.APIVersion = genAIAPIVersion
 	}
 
 	client, err := genai.NewClient(ctx, &merged)

@@ -18,7 +18,7 @@ import (
 
 const (
 	// DefaultModel is the Gemini TTS model used for narration.
-	DefaultModel = "gemini-2.5-flash-preview-tts"
+	DefaultModel = "gemini-3.8-flash-tts"
 )
 
 // GeminiConfig configures the Gemini TTS provider.
@@ -85,8 +85,8 @@ func (g *GeminiProvider) IsAvailable() error {
 	return g.err
 }
 
-// GenerateAudio writes MP3 audio for the provided text to outputFile.
-func (g *GeminiProvider) GenerateAudio(ctx context.Context, text, outputFile string) error {
+// GenerateAudio speaks the requested text and writes it as MP3.
+func (g *GeminiProvider) GenerateAudio(ctx context.Context, req provider.SpeechRequest) error {
 	if g == nil {
 		return fmt.Errorf("tts provider is nil")
 	}
@@ -96,10 +96,10 @@ func (g *GeminiProvider) GenerateAudio(ctx context.Context, text, outputFile str
 	if g.err != nil {
 		return g.err
 	}
-	if strings.TrimSpace(text) == "" {
+	if strings.TrimSpace(req.Text) == "" {
 		return fmt.Errorf("text is required")
 	}
-	if strings.TrimSpace(outputFile) == "" {
+	if strings.TrimSpace(req.OutputFile) == "" {
 		return fmt.Errorf("output file is required")
 	}
 	voiceName := g.voice
@@ -114,7 +114,7 @@ func (g *GeminiProvider) GenerateAudio(ctx context.Context, text, outputFile str
 		LanguageCode: g.languageCode,
 	}
 	resp, err := apicircuit.Execute(circuitRegistry, g.Name(), apicircuit.CapabilityTTS, func() (*genai.GenerateContentResponse, error) {
-		return geminiGenerateContent(ctx, g.client, g.model, genai.Text(text), &genai.GenerateContentConfig{
+		return geminiGenerateContent(ctx, g.client, g.model, speechContents(g.model, req), &genai.GenerateContentConfig{
 			ResponseModalities: []string{"AUDIO"},
 			SpeechConfig:       speechCfg,
 		})
@@ -126,7 +126,22 @@ func (g *GeminiProvider) GenerateAudio(ctx context.Context, text, outputFile str
 	if err != nil {
 		return err
 	}
-	return writeAudioFile(ctx, data, mimeType, outputFile)
+	return writeAudioFile(ctx, data, mimeType, req.OutputFile)
+}
+
+// speechContents passes the style as metadata. Models before Gemini 3.8 have no such
+// field and take directions as text in front of the transcript, whereas 3.8 would read
+// that text aloud.
+func speechContents(model string, req provider.SpeechRequest) []*genai.Content {
+	part := &genai.Part{Text: req.Text}
+	switch {
+	case strings.TrimSpace(req.Style) == "":
+	case strings.HasPrefix(model, "gemini-2.") || strings.HasPrefix(model, "gemini-3.1-"):
+		part.Text = "Read the following text aloud. Style: " + req.Style + "\n\n" + req.Text
+	default:
+		part.SpeechMetadata = &genai.SpeechMetadata{Style: req.Style}
+	}
+	return []*genai.Content{genai.NewContentFromParts([]*genai.Part{part}, genai.RoleUser)}
 }
 
 func extractAudio(resp *genai.GenerateContentResponse) ([]byte, string, error) {
@@ -155,23 +170,29 @@ func writeAudioFile(ctx context.Context, data []byte, mimeType, outputFile strin
 			return fmt.Errorf("write audio: %w", err)
 		}
 		return ctx.Err()
+	case strings.HasPrefix(lowerMime, "audio/wav"), strings.HasPrefix(lowerMime, "audio/x-wav"):
+		// Gemini 3.8 TTS returns WAV, whose header already describes the samples.
+		return encodeToMP3(ctx, data, nil, outputFile)
 	case strings.Contains(lowerMime, "audio/l16"), strings.Contains(lowerMime, "codec=pcm"), lowerMime == "":
-		return encodePCMToMP3(ctx, data, lowerMime, outputFile)
+		// Older models return bare samples, so ffmpeg must be told their layout.
+		return encodeToMP3(ctx, data, rawPCMInput(lowerMime), outputFile)
 	default:
 		return fmt.Errorf("unsupported audio mime type %q", mimeType)
 	}
 }
 
-func encodePCMToMP3(ctx context.Context, data []byte, mimeType, outputFile string) error {
+// encodeToMP3 converts audio bytes with ffmpeg. inputArgs describe headerless input
+// and stay empty for self-describing formats.
+func encodeToMP3(ctx context.Context, data []byte, inputArgs []string, outputFile string) error {
 	if err := ctx.Err(); err != nil {
-		return fmt.Errorf("encode PCM audio: %w", err)
+		return fmt.Errorf("encode audio: %w", err)
 	}
 	ffmpegPath, err := ffmpegutil.LookPath()
 	if err != nil {
 		return fmt.Errorf("ffmpeg not found for audio conversion: %w", err)
 	}
 
-	rawPath, err := writeTempPCM(data, outputFile)
+	rawPath, err := writeTempAudio(data, outputFile)
 	if err != nil {
 		return err
 	}
@@ -179,7 +200,11 @@ func encodePCMToMP3(ctx context.Context, data []byte, mimeType, outputFile strin
 		_ = os.Remove(rawPath)
 	}()
 
-	return convertPCMFileToMP3(ctx, ffmpegPath, rawPath, pcmSampleRate(mimeType), outputFile)
+	return convertFileToMP3(ctx, ffmpegPath, rawPath, inputArgs, outputFile)
+}
+
+func rawPCMInput(mimeType string) []string {
+	return []string{"-f", "s16le", "-ar", strconv.Itoa(pcmSampleRate(mimeType)), "-ac", "1"}
 }
 
 func pcmSampleRate(mimeType string) int {
@@ -201,8 +226,8 @@ func pcmSampleRate(mimeType string) int {
 	return rate
 }
 
-func writeTempPCM(data []byte, outputFile string) (string, error) {
-	rawFile, err := os.CreateTemp(filepath.Dir(outputFile), "comicforge-tts-*.pcm")
+func writeTempAudio(data []byte, outputFile string) (string, error) {
+	rawFile, err := os.CreateTemp(filepath.Dir(outputFile), "comicforge-tts-*.audio")
 	if err != nil {
 		return "", fmt.Errorf("create temporary audio file: %w", err)
 	}
@@ -219,23 +244,15 @@ func writeTempPCM(data []byte, outputFile string) (string, error) {
 	return rawPath, nil
 }
 
-func convertPCMFileToMP3(ctx context.Context, ffmpegPath, rawPath string, rate int, outputFile string) error {
-	cmd := ffmpegutil.CommandContext(ctx, ffmpegPath,
-		"-y",
-		"-f", "s16le",
-		"-ar", fmt.Sprintf("%d", rate),
-		"-ac", "1",
-		"-i", rawPath,
-		"-codec:a", "libmp3lame",
-		"-q:a", "2",
-		outputFile,
-	)
-	out, err := cmd.CombinedOutput()
+func convertFileToMP3(ctx context.Context, ffmpegPath, inputPath string, inputArgs []string, outputFile string) error {
+	args := append([]string{"-y"}, inputArgs...)
+	args = append(args, "-i", inputPath, "-codec:a", "libmp3lame", "-q:a", "2", outputFile)
+	out, err := ffmpegutil.CommandContext(ctx, ffmpegPath, args...).CombinedOutput()
 	if ctxErr := ctx.Err(); ctxErr != nil {
-		return fmt.Errorf("convert PCM audio to mp3: %w", ctxErr)
+		return fmt.Errorf("convert audio to mp3: %w", ctxErr)
 	}
 	if err != nil {
-		return fmt.Errorf("convert PCM audio to mp3: %w\n%s", err, strings.TrimSpace(string(out)))
+		return fmt.Errorf("convert audio to mp3: %w\n%s", err, strings.TrimSpace(string(out)))
 	}
 	return nil
 }

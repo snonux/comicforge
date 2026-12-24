@@ -15,6 +15,7 @@ import (
 	"git.buetow.org/comicforge/internal/apicircuit"
 	"git.buetow.org/comicforge/internal/ffmpegutil"
 	"git.buetow.org/comicforge/internal/httpctx"
+	"git.buetow.org/comicforge/internal/provider"
 )
 
 func TestNewGeminiProviderNilConfig(t *testing.T) {
@@ -136,13 +137,13 @@ func TestGenerateAudioRejectsEmptyInputs(t *testing.T) {
 		t.Fatalf("IsAvailable() error = %v", err)
 	}
 
-	if err := p.GenerateAudio(context.Background(), "", "out.mp3"); err == nil {
+	if err := p.GenerateAudio(context.Background(), provider.SpeechRequest{Text: "", OutputFile: "out.mp3"}); err == nil {
 		t.Fatal("GenerateAudio() empty text: error = nil")
 	} else if !strings.Contains(err.Error(), "text is required") {
 		t.Fatalf("GenerateAudio() empty text: error = %v", err)
 	}
 
-	if err := p.GenerateAudio(context.Background(), "hello", ""); err == nil {
+	if err := p.GenerateAudio(context.Background(), provider.SpeechRequest{Text: "hello", OutputFile: ""}); err == nil {
 		t.Fatal("GenerateAudio() empty output: error = nil")
 	} else if !strings.Contains(err.Error(), "output file is required") {
 		t.Fatalf("GenerateAudio() empty output: error = %v", err)
@@ -155,12 +156,12 @@ func TestEncodePCMToMP3MissingFFmpeg(t *testing.T) {
 	})
 	t.Cleanup(restore)
 
-	err := encodePCMToMP3(context.Background(), []byte{0, 1, 2, 3}, "audio/l16;rate=24000", filepath.Join(t.TempDir(), "out.mp3"))
+	err := encodeToMP3(context.Background(), []byte{0, 1, 2, 3}, rawPCMInput("audio/l16;rate=24000"), filepath.Join(t.TempDir(), "out.mp3"))
 	if err == nil {
-		t.Fatal("encodePCMToMP3() error = nil, want missing ffmpeg")
+		t.Fatal("encodeToMP3() error = nil, want missing ffmpeg")
 	}
 	if !strings.Contains(err.Error(), "ffmpeg not found") {
-		t.Fatalf("encodePCMToMP3() error = %v, want ffmpeg not found", err)
+		t.Fatalf("encodeToMP3() error = %v, want ffmpeg not found", err)
 	}
 }
 
@@ -168,7 +169,7 @@ func TestGenerateAudioPropagatesInitError(t *testing.T) {
 	t.Parallel()
 
 	p := NewGeminiProvider(nil)
-	err := p.GenerateAudio(context.Background(), "hello", "out.mp3")
+	err := p.GenerateAudio(context.Background(), provider.SpeechRequest{Text: "hello", OutputFile: "out.mp3"})
 	if err == nil {
 		t.Fatal("GenerateAudio() error = nil, want init error")
 	}
@@ -205,7 +206,7 @@ func TestGenerateAudioSuccessUsesCircuit(t *testing.T) {
 	dir := t.TempDir()
 	out := filepath.Join(dir, "out.mp3")
 	p := &GeminiProvider{model: "tts-model", voice: "Kore"}
-	if err := p.GenerateAudio(context.Background(), "hello", out); err != nil {
+	if err := p.GenerateAudio(context.Background(), provider.SpeechRequest{Text: "hello", OutputFile: out}); err != nil {
 		t.Fatalf("GenerateAudio() error = %v", err)
 	}
 	data, err := os.ReadFile(out)
@@ -235,7 +236,7 @@ func TestGenerateAudioCircuitOpenSkipsAPI(t *testing.T) {
 	out := filepath.Join(dir, "out.mp3")
 	p := &GeminiProvider{model: DefaultModel, voice: "Aoede"}
 	for i := 0; i < 5; i++ {
-		err := p.GenerateAudio(context.Background(), "hello", out)
+		err := p.GenerateAudio(context.Background(), provider.SpeechRequest{Text: "hello", OutputFile: out})
 		if err == nil {
 			t.Fatalf("failure %d: error = nil", i+1)
 		}
@@ -245,7 +246,7 @@ func TestGenerateAudioCircuitOpenSkipsAPI(t *testing.T) {
 	}
 
 	callsBeforeOpen := calls
-	err := p.GenerateAudio(context.Background(), "hello", out)
+	err := p.GenerateAudio(context.Background(), provider.SpeechRequest{Text: "hello", OutputFile: out})
 	if err == nil {
 		t.Fatal("open circuit: error = nil")
 	}
@@ -254,5 +255,25 @@ func TestGenerateAudioCircuitOpenSkipsAPI(t *testing.T) {
 	}
 	if calls != callsBeforeOpen {
 		t.Fatalf("open circuit still called API: calls = %d, want %d", calls, callsBeforeOpen)
+	}
+}
+
+func TestSpeechContentsKeepsStyleOutOfTheTranscript(t *testing.T) {
+	t.Parallel()
+
+	req := provider.SpeechRequest{Text: "Нощта бе мрачна.", Style: "deep and slow"}
+	part := speechContents(DefaultModel, req)[0].Parts[0]
+	if part.Text != req.Text || part.SpeechMetadata == nil || part.SpeechMetadata.Style != req.Style {
+		t.Fatalf("part = %+v, want the bare transcript with style metadata", part)
+	}
+	for _, model := range []string{"gemini-2.5-flash-preview-tts", "gemini-3.1-flash-tts-preview"} {
+		part = speechContents(model, req)[0].Parts[0]
+		if part.SpeechMetadata != nil || !strings.Contains(part.Text, req.Style) || !strings.HasSuffix(part.Text, req.Text) {
+			t.Fatalf("%s: part = %+v, want the style in front of the text", model, part)
+		}
+	}
+	req.Style = ""
+	if part = speechContents(DefaultModel, req)[0].Parts[0]; part.SpeechMetadata != nil {
+		t.Fatalf("part = %+v, want no metadata without a style", part)
 	}
 }

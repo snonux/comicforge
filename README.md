@@ -2,7 +2,7 @@
 
 ![ComicForge](assets/comicforge.png)
 
-ComicForge turns a vocabulary list into a comic with Gemini-generated stories and artwork, PDF export, and optional MP3 narration. It also supports generating a single image from a direct prompt.
+ComicForge turns a vocabulary list into a comic with AI-generated stories and artwork, PDF export, and optional MP3 narration. Stories come from Google Gemini; artwork comes from Gemini or, through OpenRouter, from models such as GPT Image, Seedream and FLUX. It also supports generating a single image from a direct prompt.
 
 ## Quick start
 
@@ -20,7 +20,7 @@ printf 'apple\ncat\nchair\n' > words.txt
 
 Edit `config.yaml` to choose the story language, page count, and styles. The example uses English with Latin script; match these settings to your vocabulary.
 
-Output goes into `out/comics/`: story files and page PNGs under `assets/<slug>/`, gallery copies under `gallery/`, and PDFs under `PDF/` when ImageMagick is available. Add `--narrate` for audio.
+Output goes into `out/comics/`: story files and page PNGs under `assets/<slug>/`, gallery copies under `gallery/`, and PDFs under `PDF/` when ImageMagick is available. Add `--narrate` for audio. If a run is interrupted, finish it with `--resume --slug <slug>`.
 
 ## Documentation
 

@@ -3,99 +3,18 @@ package image
 import (
 	"context"
 	"errors"
-	"io"
-	"reflect"
 	"strings"
 	"testing"
+
+	"git.buetow.org/comicforge/internal/provider"
 )
 
-func TestNormalizeName(t *testing.T) {
+func TestGenerationError(t *testing.T) {
 	t.Parallel()
 
-	if got, want := NormalizeName(" Gemini "), Gemini; got != want {
-		t.Fatalf("NormalizeName() = %q, want %q", got, want)
-	}
-}
-
-func TestIsKnownName(t *testing.T) {
-	t.Parallel()
-
-	if !IsKnownName("gemini") {
-		t.Fatal("expected gemini to be recognized")
-	}
-	if IsKnownName("bogus") {
-		t.Fatal("expected bogus provider to be rejected")
-	}
-}
-
-func TestDefaultSearchOptions(t *testing.T) {
-	t.Parallel()
-
-	opts := DefaultSearchOptions("ябълка")
-	if opts == nil {
-		t.Fatal("DefaultSearchOptions() returned nil")
-	}
-	if opts.Query != "ябълка" {
-		t.Fatalf("Query = %q, want %q", opts.Query, "ябълка")
-	}
-	if opts.Translation != "" || opts.CustomPrompt != "" || opts.AspectRatio != "" || len(opts.ReferenceImages) != 0 {
-		t.Fatalf("DefaultSearchOptions() set unexpected fields: %+v", opts)
-	}
-}
-
-func TestDefaultSearchOptions_EmptyQuery(t *testing.T) {
-	t.Parallel()
-
-	opts := DefaultSearchOptions("")
-	if opts == nil {
-		t.Fatal("DefaultSearchOptions() returned nil")
-	}
-	if opts.Query != "" {
-		t.Fatalf("Query = %q, want empty", opts.Query)
-	}
-}
-
-func TestSearchOptions_OnlyGenerationFields(t *testing.T) {
-	t.Parallel()
-
-	// SearchOptions must stay trimmed to Gemini generation inputs.
-	// Reintroducing stock-photo knobs is a regression against task t0.
-	allowed := map[string]struct{}{
-		"Query":           {},
-		"Translation":     {},
-		"CustomPrompt":    {},
-		"AspectRatio":     {},
-		"ReferenceImages": {},
-	}
-	typ := reflect.TypeOf(SearchOptions{})
-	for i := 0; i < typ.NumField(); i++ {
-		name := typ.Field(i).Name
-		if _, ok := allowed[name]; !ok {
-			t.Errorf("unexpected SearchOptions field %q (stock-photo search fields must stay removed)", name)
-		}
-	}
-	for name := range allowed {
-		if _, ok := typ.FieldByName(name); !ok {
-			t.Errorf("missing expected SearchOptions field %q", name)
-		}
-	}
-
-	forbidden := []string{
-		"SafeSearch", "PerPage", "Page", "ImageType", "Orientation", "Language",
-	}
-	for _, name := range forbidden {
-		if _, ok := typ.FieldByName(name); ok {
-			t.Errorf("SearchOptions still has stock-photo field %q", name)
-		}
-	}
-}
-
-func TestSearchError(t *testing.T) {
-	t.Parallel()
-
-	err := &SearchError{Provider: "test", Code: "404", Message: "Not found"}
+	err := &GenerationError{Provider: "test", Code: "404", Message: "Not found"}
 	if got, want := err.Error(), "test: Not found"; got != want {
-		t.Fatalf("SearchError.Error() = %q, want %q", got, want)
+		t.Fatalf("GenerationError.Error() = %q, want %q", got, want)
 	}
 }
 
@@ -141,10 +60,9 @@ func TestDefaultRegistryNewFromConfig(t *testing.T) {
 
 	registry := DefaultRegistry()
 	gotProvider, err := registry.NewFromConfig(fakeConfig{
-		name:      Gemini,
-		apiKey:    "test-key",
-		model:     DefaultGeminiImageModel,
-		textModel: DefaultGeminiTextModel,
+		name:   Gemini,
+		apiKey: "test-key",
+		model:  DefaultGeminiImageModel,
 	})
 	if err != nil {
 		t.Fatalf("NewFromConfig() error = %v", err)
@@ -154,15 +72,30 @@ func TestDefaultRegistryNewFromConfig(t *testing.T) {
 	}
 }
 
+func TestDefaultRegistryOpenRouter(t *testing.T) {
+	t.Parallel()
+
+	registry := DefaultRegistry()
+	if _, err := registry.NewFromConfig(fakeConfig{name: OpenRouter}); err == nil || !strings.Contains(err.Error(), "OPENROUTER_API_KEY") {
+		t.Fatalf("missing key error = %v, want a hint naming the variable", err)
+	}
+	got, err := registry.NewFromConfig(fakeConfig{name: OpenRouter, apiKey: "test-key"})
+	if err != nil {
+		t.Fatalf("NewFromConfig() error = %v", err)
+	}
+	if model := got.(*OpenRouterProvider).config.Model; model != DefaultOpenRouterImageModel {
+		t.Fatalf("model = %q, want the OpenRouter default when none is configured", model)
+	}
+}
+
 func TestDefaultRegistryUnsupportedProvider(t *testing.T) {
 	t.Parallel()
 
 	registry := DefaultRegistry()
 	_, err := registry.NewFromConfig(fakeConfig{
-		name:      OpenAI,
-		apiKey:    "test-key",
-		model:     "unused",
-		textModel: "unused",
+		name:   OpenAI,
+		apiKey: "test-key",
+		model:  "unused",
 	})
 	if err == nil {
 		t.Fatal("expected unsupported provider error")
@@ -186,17 +119,17 @@ func TestRegistryUnknownProvider(t *testing.T) {
 }
 
 type fakeConfig struct {
-	name      string
-	token     string
-	apiKey    string
-	model     string
-	textModel string
+	name   string
+	token  string
+	apiKey string
+	model  string
 }
 
 func (f fakeConfig) ImageProviderName() string { return f.name }
 func (f fakeConfig) GoogleAPIKey() string      { return f.apiKey }
+func (f fakeConfig) OpenRouterAPIKey() string  { return f.apiKey }
 func (f fakeConfig) ImageModel() string        { return f.model }
-func (f fakeConfig) ImageTextModel() string    { return f.textModel }
+func (f fakeConfig) ImageSize() string         { return "" }
 func (f fakeConfig) ComicAspectRatio() string  { return "" }
 
 type fakeProvider struct {
@@ -204,14 +137,7 @@ type fakeProvider struct {
 	token string
 }
 
-func (f fakeProvider) Name() string { return f.name }
+func (f fakeProvider) Name() string     { return f.name }
+func (fakeProvider) IsAvailable() error { return nil }
 
-func (fakeProvider) Search(context.Context, *SearchOptions) ([]SearchResult, error) {
-	return nil, nil
-}
-
-func (fakeProvider) Download(context.Context, string) (io.ReadCloser, error) {
-	return io.NopCloser(strings.NewReader("")), nil
-}
-
-func (fakeProvider) GetAttribution(*SearchResult) string { return "" }
+func (fakeProvider) GenerateImage(context.Context, provider.ImageRequest) error { return nil }
