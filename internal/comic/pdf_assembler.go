@@ -61,6 +61,9 @@ func (a *ImageMagickPDFAssembler) Assemble(ctx context.Context, outputDir, title
 
 	args := []string{"-density", fmt.Sprintf("%d", opts.Density)}
 	args = append(args, inputs...)
+	// A page may carry its own density, which wins over the option above and would
+	// change the page size. Set it again for the pages that were read.
+	args = append(args, "-units", "PixelsPerInch", "-density", fmt.Sprintf("%d", opts.Density))
 	if opts.JPEGQuality > 0 {
 		args = append(args, "-compress", "JPEG", "-quality", fmt.Sprintf("%d", opts.JPEGQuality))
 	}
