@@ -275,14 +275,14 @@ func (a *Artist) generatePromptImage(ctx context.Context, prompt, outputFile str
 	}, "manual prompt image")
 }
 
+// resolveHelperTexts returns the character bible and the back-cover blurb.
 func (a *Artist) resolveHelperTexts(ctx context.Context, storyText, prebuiltBible string) (string, string, error) {
 	bible := strings.TrimSpace(prebuiltBible)
 	if bible != "" {
 		fmt.Printf("  Character bible ready (%d chars)\n", len(bible))
 	}
-	blurb := ""
 	if a.textProvider == nil {
-		return bible, blurb, nil
+		return bible, "", nil
 	}
 	systemPrompt, err := a.prompts.RenderPrompt(blurbSystemTemplate, map[string]any{
 		"StoryText":    storyText,
@@ -294,25 +294,32 @@ func (a *Artist) resolveHelperTexts(ctx context.Context, storyText, prebuiltBibl
 	if err != nil {
 		return "", "", fmt.Errorf("render blurb prompt: %w", err)
 	}
-	prompt := systemPrompt + "\n\n" + storyText
+	blurb, err := a.generateBlurb(ctx, systemPrompt+"\n\n"+storyText)
+	if err != nil {
+		// The back cover works with an empty box, so this must not stop the comic.
+		fmt.Printf("  Warning: continuing without a back-cover blurb: %v\n", err)
+		return bible, "", nil
+	}
+	fmt.Printf("  Back-cover blurb ready (%d chars)\n", len(blurb))
+	return bible, blurb, nil
+}
+
+// generateBlurb asks for the blurb and rejects text that must not be printed.
+func (a *Artist) generateBlurb(ctx context.Context, prompt string) (string, error) {
 	callCtx, cancel := withTimeout(ctx, helperTimeout)
 	defer cancel()
 	text, err := a.textProvider.GenerateText(callCtx, prompt)
 	if err != nil {
-		fmt.Printf("  Warning: back-cover blurb generation failed: %v\n", err)
-		return bible, blurb, nil
+		return "", err
 	}
-	blurb = strings.TrimSpace(text)
+	blurb := strings.TrimSpace(text)
 	if err := validateTextScript("back-cover blurb", blurb, a.script); err != nil {
-		return "", "", fmt.Errorf("generate back-cover blurb: %w", err)
+		return "", err
 	}
 	if err := validateNoPromptLeakage("back-cover blurb", blurb); err != nil {
-		return "", "", fmt.Errorf("generate back-cover blurb: %w", err)
+		return "", err
 	}
-	if blurb != "" {
-		fmt.Printf("  Back-cover blurb ready (%d chars)\n", len(blurb))
-	}
-	return bible, blurb, nil
+	return blurb, nil
 }
 
 func (a *Artist) coverPromptData(storyText, style, bible string) map[string]any {

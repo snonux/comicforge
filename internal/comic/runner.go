@@ -150,6 +150,9 @@ func (r *Runner) Run(ctx context.Context, batchFile string) error {
 	if err := r.checkConfigured(); err != nil {
 		return err
 	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
 	dir := orDefault(r.config.OutputDir, ".")
 	entries, result, err := r.loadBatchAndGenerate(ctx, batchFile)
 	if err != nil {
@@ -181,6 +184,9 @@ func (r *Runner) Run(ctx context.Context, batchFile string) error {
 func (r *Runner) Resume(ctx context.Context) error {
 	if err := r.checkConfigured(); err != nil {
 		return err
+	}
+	if ctx == nil {
+		ctx = context.Background()
 	}
 	slug := strings.TrimSpace(r.config.Slug)
 	if slug == "" {
@@ -223,7 +229,9 @@ func (r *Runner) claim(dir, slug string, result GenerateResult, entries []vocab.
 	return r.assetStore.ClaimComicIdentity(dir, slug, identity)
 }
 
-// produce writes everything that follows from a finished story.
+// produce writes everything that follows from a finished story. A failed PDF or
+// narration only warns, because the pages are the result that matters. Cancellation is
+// always an error: the user stopped the run, and it must not look finished.
 func (r *Runner) produce(ctx context.Context, dir, slug string, result GenerateResult, entries []vocab.WordEntry) error {
 	assetsDir := comicAssetsDir(dir, slug)
 	r.artist.outputDir = assetsDir
@@ -284,6 +292,9 @@ func (r *Runner) renderPagesAndPDF(ctx context.Context, dir, slug string, result
 		return nil
 	}
 	pdfPath, err := r.pdfAssembler.Assemble(ctx, comicsPDFDir(dir), slug, paths, r.config.PDF)
+	if ctxErr := ctx.Err(); err != nil && ctxErr != nil {
+		return fmt.Errorf("PDF assembly canceled: %w", ctxErr)
+	}
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "Warning: PDF assembly failed: %v\n", err)
 		return nil
@@ -421,6 +432,9 @@ func (r *Runner) handleNarration(ctx context.Context, storyText, titleSlug, dir 
 	mp3Path := filepath.Join(dir, titleSlug+"_narration.mp3")
 	fmt.Printf("Generating cinematic narration (voice: %s)...\n", r.narrator.voiceName)
 	if err := r.narrator.Narrate(ctx, storyText, mp3Path); err != nil {
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			return fmt.Errorf("narration canceled: %w", ctxErr)
+		}
 		fmt.Fprintf(os.Stderr, "Warning: narration failed: %v\n", err)
 		return r.assetStore.SaveTTSPlaceholder(titleSlug, dir)
 	}

@@ -34,7 +34,7 @@ type GeminiProvider struct {
 	client       *genai.Client
 	model        string
 	voice        string
-	languageCode string
+	languageCode string // for requests that do not name a language
 	err          error
 }
 
@@ -107,11 +107,16 @@ func (g *GeminiProvider) GenerateAudio(ctx context.Context, req provider.SpeechR
 		voiceName = "Aoede"
 	}
 
+	languageCode := g.languageCode
+	if strings.TrimSpace(req.Language) != "" {
+		languageCode = speechLanguageCode(req.Language)
+	}
+
 	speechCfg := &genai.SpeechConfig{
 		VoiceConfig: &genai.VoiceConfig{
 			PrebuiltVoiceConfig: &genai.PrebuiltVoiceConfig{VoiceName: voiceName},
 		},
-		LanguageCode: g.languageCode,
+		LanguageCode: languageCode,
 	}
 	resp, err := apicircuit.Execute(circuitRegistry, g.Name(), apicircuit.CapabilityTTS, func() (*genai.GenerateContentResponse, error) {
 		return geminiGenerateContent(ctx, g.client, g.model, speechContents(g.model, req), &genai.GenerateContentConfig{

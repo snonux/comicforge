@@ -9,6 +9,9 @@ import (
 	"git.buetow.org/comicforge/internal/provider"
 )
 
+// maxSnippetLength is the number of bytes of generated text quoted in an error.
+const maxSnippetLength = 220
+
 // GeneratorConfig configures story generation.
 type GeneratorConfig struct {
 	TextProvider  provider.TextProvider
@@ -202,11 +205,11 @@ func validateGeneratedResult(result GenerateResult, script string) error {
 	return nil
 }
 
+// compactTextSnippet shortens text to one line for error messages.
 func compactTextSnippet(text string) string {
-	text = strings.TrimSpace(text)
 	text = strings.Join(strings.Fields(text), " ")
-	if len(text) > 220 {
-		text = text[:220] + "..."
+	if len(text) > maxSnippetLength {
+		text = truncateUTF8(text, maxSnippetLength) + "..."
 	}
 	return text
 }

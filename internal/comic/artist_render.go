@@ -47,7 +47,8 @@ func (a *Artist) generateWithRetry(ctx context.Context, req provider.ImageReques
 }
 
 // attemptImage makes one generation call and validates its output. Output that was
-// not validated is removed, because resumed runs trust every existing file.
+// not validated is removed, because resumed runs trust every existing file. The check
+// has its own time limit, so a slow image call cannot use up the time to check it.
 func (a *Artist) attemptImage(ctx context.Context, req provider.ImageRequest, label string) error {
 	callCtx, cancel := withTimeout(ctx, imageTimeout)
 	defer cancel()
@@ -63,11 +64,17 @@ func (a *Artist) attemptImage(ctx context.Context, req provider.ImageRequest, la
 	if err != nil {
 		return err
 	}
-	if err := a.validateImage(callCtx, req.OutputFile, label, a.script); err != nil {
-		_ = os.Remove(req.OutputFile)
-		return err
+	checkCtx, cancelCheck := withTimeout(ctx, helperTimeout)
+	defer cancelCheck()
+	err = a.validateImage(checkCtx, req.OutputFile, label, a.script)
+	if err == nil {
+		// The run may have ended during the check, which then says nothing.
+		err = ctx.Err()
 	}
-	return nil
+	if err != nil {
+		_ = os.Remove(req.OutputFile)
+	}
+	return err
 }
 
 func waitForImageRetry(ctx context.Context, pause time.Duration) error {

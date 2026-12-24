@@ -3,6 +3,7 @@ package comic
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"os/exec"
 	"regexp"
@@ -39,6 +40,9 @@ var englishLeakWords = []string{
 	"close-up", "medium-long", "ultra-realistic", "illustration", "text",
 }
 
+// validateImagePromptLeakage reads the page with tesseract and rejects it when prompt
+// text was drawn into it. The check is optional: without a working tesseract the page
+// is kept, because it is paid for and most likely fine.
 func validateImagePromptLeakage(ctx context.Context, outputFile, label, script string) error {
 	if ctx == nil {
 		ctx = context.Background()
@@ -54,16 +58,20 @@ func validateImagePromptLeakage(ctx context.Context, outputFile, label, script s
 	cmd.Stdout = &out
 	cmd.Stderr = &bytes.Buffer{}
 	if err := cmd.Run(); err != nil {
-		return fmt.Errorf("%s OCR failed: %w", label, err)
+		if errors.Is(ctx.Err(), context.Canceled) {
+			return ctx.Err()
+		}
+		fmt.Printf("  Warning: could not check %s for prompt text: tesseract: %v\n", label, err)
+		return nil
 	}
 
 	ocr := strings.ToLower(out.String())
 	if marker, ok := findImageLeakMarker(ocr); ok {
-		return fmt.Errorf("%s contains prompt leakage marker %q (ocr=%q)", label, marker, compactOCRSnippet(ocr))
+		return fmt.Errorf("%s contains prompt leakage marker %q (ocr=%q)", label, marker, compactTextSnippet(ocr))
 	}
 	if strings.EqualFold(script, "Cyrillic") {
 		if word, ok := findEnglishLeakWord(ocr); ok {
-			return fmt.Errorf("%s contains English leakage word %q despite %s script (ocr=%q)", label, word, script, compactOCRSnippet(ocr))
+			return fmt.Errorf("%s contains English leakage word %q despite %s script (ocr=%q)", label, word, script, compactTextSnippet(ocr))
 		}
 	}
 	return nil
@@ -86,13 +94,4 @@ func findEnglishLeakWord(text string) (string, bool) {
 		}
 	}
 	return "", false
-}
-
-func compactOCRSnippet(text string) string {
-	text = strings.TrimSpace(text)
-	text = strings.Join(strings.Fields(text), " ")
-	if len(text) > 240 {
-		text = text[:240] + "..."
-	}
-	return text
 }

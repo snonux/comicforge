@@ -112,7 +112,22 @@ func (n *Narrator) Narrate(ctx context.Context, storyText, outputFile string) er
 	} else if err := n.mixer.ConcatenateMP3s(ctx, allPaths, combinedPath, tmpDir); err != nil {
 		return err
 	}
-	return n.mixer.ConvertToStereo(ctx, combinedPath, outputFile)
+	return n.writeNarration(ctx, combinedPath, outputFile)
+}
+
+// writeNarration converts next to outputFile and renames the finished result, so a
+// killed ffmpeg cannot leave a truncated MP3 that looks like a complete narration.
+func (n *Narrator) writeNarration(ctx context.Context, combinedPath, outputFile string) error {
+	// ffmpeg derives the format from the extension.
+	partial := strings.TrimSuffix(outputFile, ".mp3") + ".partial.mp3"
+	defer func() { _ = os.Remove(partial) }()
+	if err := n.mixer.ConvertToStereo(ctx, combinedPath, partial); err != nil {
+		return err
+	}
+	if err := os.Rename(partial, outputFile); err != nil {
+		return fmt.Errorf("save narration: %w", err)
+	}
+	return nil
 }
 
 func (n *Narrator) ready() error {
@@ -235,7 +250,9 @@ func (n *Narrator) buildTeaser(ctx context.Context, templateName, storyText stri
 func (n *Narrator) narrateChunkWith(ctx context.Context, tts provider.TTSProvider, text, outputFile string) error {
 	callCtx, cancel := withTimeout(ctx, narratorTimeout)
 	defer cancel()
-	return tts.GenerateAudio(callCtx, provider.SpeechRequest{Text: text, Style: cinematicStyle, OutputFile: outputFile})
+	return tts.GenerateAudio(callCtx, provider.SpeechRequest{
+		Text: text, Style: cinematicStyle, Language: n.language, OutputFile: outputFile,
+	})
 }
 
 func splitIntoNarrationChunks(text string, targetWords int) []string {

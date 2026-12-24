@@ -15,9 +15,10 @@ Run these commands from the repository root, where the default prompt templates 
 | [ImageMagick](https://imagemagick.org/) `convert` | Assembling `comics/PDF/*.pdf` |
 | ImageMagick `montage` | `mage stylegrid` / `cmd/stylegrid` montages |
 | `ffmpeg` | Narration MP3 encoding and ambient/audio mixing |
+| `tesseract` with English data | Optional: rejects pages into which the image model drew prompt text |
 | [golangci-lint](https://golangci-lint.run/) | `mage lint` only |
 
-Without ImageMagick, page PNGs and story files are still written; PDF assembly is skipped with a warning. Without `ffmpeg`, narration fails when `--narrate` is enabled.
+Without ImageMagick, page PNGs and story files are still written; PDF assembly is skipped with a warning. Without `ffmpeg`, narration fails when `--narrate` is enabled. Without a working `tesseract`, pages are kept unchecked.
 
 ## Build and install
 

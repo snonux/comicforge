@@ -68,7 +68,11 @@ type SpeechRequest struct {
 	Text string
 	// Style directs the delivery. It is kept apart from Text because models read
 	// directions aloud when they are part of the transcript.
-	Style      string
+	Style string
+	// Language is the story's language, by name or code. It travels with the text
+	// because a resumed comic may differ from the current configuration. Empty uses
+	// the provider's configured language.
+	Language   string
 	OutputFile string
 }
 
